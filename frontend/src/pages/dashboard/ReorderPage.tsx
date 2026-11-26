@@ -8,13 +8,14 @@ import {
   getPreviousDate,
 } from '../../db/reorderRepository';
 import { getAllSuppliers } from '../../db/supplierRepository';
-import { setProductStock } from '../../db/productRepository';
+import { setProductStock, getAllProducts } from '../../db/productRepository';
 import type { ReorderSheet, ReorderItem } from '../../types/reorder';
 import type { Supplier } from '../../types/supplier';
-import { getCategoryIcon } from '../../types/product';
-import type { BusinessType, BusinessDepartment } from '../../types/product';
+import type { BusinessType, BusinessDepartment, Product } from '../../types/product';
+import { ProductImage } from '../../components/common/ProductImage';
 import { getAllBusinessDepartments } from '../../utils/businessStorage';
 import { type RicePackagingFilter, RICE_PACKAGING_OPTIONS, matchRicePackaging } from '../../utils/ricePackaging';
+import { BusinessFilterRibbon } from '../../components/common/BusinessFilterRibbon';
 
 const getItemDept = (it: ReorderItem): BusinessType => {
   if (it.business_type) return it.business_type as BusinessType;
@@ -58,6 +59,7 @@ export function ReorderPage() {
   const [newItemUnit, setNewItemUnit] = useState('sticks');
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [supplierFilter, setSupplierFilter] = useState<string>('');
+  const [searchQuery, setSearchQuery] = useState<string>('');
   const [itemTypeFilter, setItemTypeFilter] = useState<'all' | 'product' | 'supply'>('all');
   const [departments, setDepartments] = useState<BusinessDepartment[]>(() => getAllBusinessDepartments());
   const [selectedDept, setSelectedDept] = useState<BusinessType>('barbeque');
@@ -74,6 +76,21 @@ export function ReorderPage() {
   const [isMoreMenuOpen, setIsMoreMenuOpen] = useState(false);
   const [isNotesOpen, setIsNotesOpen] = useState(false);
   const [editingPriceKey, setEditingPriceKey] = useState<string | null>(null);
+
+  // Catalog products for visual thumbnails
+  const [catalogProducts, setCatalogProducts] = useState<Product[]>([]);
+  useEffect(() => {
+    getAllProducts().then(setCatalogProducts).catch(() => {});
+  }, []);
+  const catalogMap = useMemo(() => {
+    const byId = new Map<number, Product>();
+    const byName = new Map<string, Product>();
+    for (const p of catalogProducts) {
+      byId.set(p.id, p);
+      byName.set(p.name.toLowerCase().trim(), p);
+    }
+    return { byId, byName };
+  }, [catalogProducts]);
 
   // All items in the currently selected business department
   const deptAllItems = useMemo(() => {
@@ -158,7 +175,7 @@ export function ReorderPage() {
       setSheet(sheetData);
     } catch (err) {
       console.error('Failed to load reorder sheet:', err);
-      setErrorMsg('Hindi ma-load ang re-order sheet para sa petsang ito.');
+      setErrorMsg('Failed to load re-order sheet for this date.');
     } finally {
       setLoading(false);
     }
@@ -304,7 +321,7 @@ export function ReorderPage() {
           `PREP stock from Re-order (${reorderSheet.order_date}) [${targetDept}]: ${prevStock} prev + ${ordered} ordered = ${prepStock}`
         );
       } catch (err) {
-        console.warn(`Hindi ma-update ang stock ng product ${it.product_id}:`, err);
+        console.warn(`Failed to update stock for product ${it.product_id}:`, err);
       }
     }
 
@@ -329,10 +346,10 @@ export function ReorderPage() {
     const deptLabel = departments.find(d => d.id === selectedDept)?.label || selectedDept;
 
     const confirmed = window.confirm(
-      `🔒 Sigurado ka bang nais mong I-LOCK ang Re-Order Sheet para sa ${deptLabel}?\n\n` +
-      `📦 Awtomatikong mag-a-update ng PREP stocks ang POS at Inventory para sa ${deptItems.length} items ng ${deptLabel}.\n` +
-      `   PREP = Dati (prev) + Naiorder ngayon (ordered)\n\n` +
-      `Ang ibang mga negosyo ay mananatiling bukas (Draft).`
+      `Are you sure you want to LOCK the Re-Order Sheet for ${deptLabel}?\n\n` +
+      `POS and Inventory will automatically update PREP stocks for ${deptItems.length} items in ${deptLabel}.\n` +
+      `   PREP = Previous Unsold + Ordered Today\n\n` +
+      `Other departments will remain in Draft.`
     );
     if (!confirmed) return;
 
@@ -365,10 +382,10 @@ export function ReorderPage() {
           ch.close();
         } catch (_) {}
       }
-      showToast(`🔒 Naka-lock na ang ${deptLabel}! Na-update na ang POS stocks (PREP = prev + ordered). Mag-Finalize ng Daily Closing sa katapusan ng shift.`);
+      showToast(`Locked ${deptLabel}!  POS stocks updated (PREP = prev + ordered). Finalize Daily Closing at end of shift.`);
     } catch (err) {
       console.error('Error locking reorder:', err);
-      setErrorMsg('Hindi ma-lock ang Re-Order Sheet. Subukan muli.');
+      setErrorMsg('Failed to lock Re-Order Sheet. Please try again.');
     } finally {
       setSaving(false);
     }
@@ -378,7 +395,7 @@ export function ReorderPage() {
   const handleReopenReorder = async () => {
     if (!sheet) return;
     const deptLabel = departments.find(d => d.id === selectedDept)?.label || selectedDept;
-    if (!confirm(`Sigurado ka bang nais mong buksan muli (re-open) ang Re-Order Sheet para sa ${deptLabel}?`)) {
+    if (!confirm(`Are you sure you want to re-open the Re-Order Sheet for ${deptLabel}?`)) {
       return;
     }
     const updatedDeptStatus = { ...(sheet.dept_status || {}), [selectedDept]: 'DRAFT' as const };
@@ -390,7 +407,7 @@ export function ReorderPage() {
     await saveReorderSheet(updatedSheet);
     setSheet(updatedSheet);
     setIsDirty(false);
-    showToast(`🔓 Bukas na muli ang Re-Order Sheet para sa ${deptLabel}.`);
+    showToast(`Unlocked Re-Order Sheet para sa ${deptLabel}.`);
   };
 
   // Save changes
@@ -423,7 +440,7 @@ export function ReorderPage() {
         } catch (_) {}
       }
 
-      showToast('💾 Matagumpay na na-save ang Re-order Sheet!');
+      showToast('Re-order Sheet successfully saved!');
     } catch (err) {
       console.error('Error saving reorder:', err);
       setErrorMsg('Nagka-problema sa pag-save ng re-order.');
@@ -441,14 +458,14 @@ export function ReorderPage() {
     const deptLabel = departments.find(d => d.id === selectedDept)?.label || selectedDept;
 
     if (deptItems.length === 0) {
-      alert(`Walang mga items na may oorderin (0 qty) para sa ${deptLabel}.`);
+      alert(`No items to order (0 qty) for ${deptLabel}.`);
       return;
     }
     if (!confirm(
-      `Nakumpirma mo bang na-deliver na ang paninda para sa ${deptLabel}?\n\n` +
-      `📦 Awtomatikong mag-a-update ng PREP stocks ang POS at Inventory para sa ${deptItems.length} produkto.\n` +
-      `   PREP = Dati (prev) + Naiorder ngayon (ordered)\n\n` +
-      `I-Finalize ang Daily Closing sa katapusan ng shift para i-record ang unsold.`
+      `Confirm delivery received for ${deptLabel}?\n\n` +
+      `POS and Inventory will automatically update PREP stocks for ${deptItems.length} products.\n` +
+      `   PREP = Previous Unsold + Ordered Today\n\n` +
+      `Finalize Daily Closing at end of shift to record unsold items.`
     )) {
       return;
     }
@@ -482,10 +499,10 @@ export function ReorderPage() {
           ch.close();
         } catch (_) {}
       }
-      showToast(`📦 Matagumpay na natanggap ang delivery para sa ${deptLabel}! Na-update na ang POS stocks (PREP = prev + ordered). Mag-Finalize ng Daily Closing sa katapusan ng shift.`);
+      showToast(`Delivery successfully received for ${deptLabel}! POS stocks updated (PREP = prev + ordered).`);
     } catch (err) {
       console.error('Error receiving delivery:', err);
-      setErrorMsg('Hindi ma-update ang Re-Order sheet para sa delivery.');
+      setErrorMsg('Failed to update Re-Order sheet for delivery.');
     } finally {
       setSaving(false);
     }
@@ -516,8 +533,16 @@ export function ReorderPage() {
       if (supMatched.length > 0) items = supMatched;
     }
 
+    if (searchQuery.trim()) {
+      const q = searchQuery.toLowerCase();
+      items = items.filter(it =>
+        it.product_name.toLowerCase().includes(q) ||
+        (it.sku && it.sku.toLowerCase().includes(q))
+      );
+    }
+
     return items;
-  }, [deptAllItems, itemTypeFilter, categoryFilter, selectedDept, ricePackagingFilter, supplierFilter]);
+  }, [deptAllItems, itemTypeFilter, categoryFilter, selectedDept, ricePackagingFilter, supplierFilter, searchQuery]);
 
   const isWeightCategory = !isBbqCategory && (
     activeCatName.includes('gulay') ||
@@ -534,7 +559,7 @@ export function ReorderPage() {
     if (!sheet) return;
     const activeItems = displayedItems.filter(it => it.order_qty > 0);
     if (activeItems.length === 0) {
-      alert(`Walang mga produkto na may oorderin (0 qty) para sa ${activeCategory?.name || 'kategoryang ito'}.`);
+      alert(`No products to reorder (0 qty) for ${activeCategory?.name || 'this category'}.`);
       return;
     }
 
@@ -542,9 +567,9 @@ export function ReorderPage() {
     const currentTotalQty = activeItems.reduce((s, it) => s + (Number(it.order_qty) || 0), 0);
 
     const lines: string[] = [
-      `📝 ORDER LIST PARA SA: ${sheet.order_date}`,
+      `PURCHASE ORDER / REORDER SHEET FOR: ${sheet.order_date}`,
       `Category: ${activeCategory?.name || 'General'}`,
-      `Supplier: ${supplierFilter || 'Lahat ng Supplier'}`,
+      `Supplier: ${supplierFilter || 'All Suppliers'}`,
       `-----------------------------------------`,
     ];
 
@@ -554,17 +579,17 @@ export function ReorderPage() {
     }
 
     lines.push(`-----------------------------------------`);
-    lines.push(`Kabuuan: ${isWeightCategory ? currentTotalQty.toFixed(2) + ' kg' : currentTotalQty + ' items'}`);
-    lines.push(`Kabuuang Halaga: ${formatCurrency(currentTotalCost)}`);
+    lines.push(`Total: ${isWeightCategory ? currentTotalQty.toFixed(2) + ' kg' : currentTotalQty + ' items'}`);
+    lines.push(`Total Cost: ${formatCurrency(currentTotalCost)}`);
     if (sheet.notes) {
-      lines.push(`\nPaalala: ${sheet.notes}`);
+      lines.push(`\nNotes: ${sheet.notes}`);
     }
 
     const fullText = lines.join('\n');
     navigator.clipboard.writeText(fullText).then(() => {
-      showToast('📋 Nakopya na ang Order List! Pwede mo nang i-paste sa Messenger, Viber, o text sa supplier.');
+      showToast('Purchase order copied to clipboard! Ready to paste into SMS or messaging apps.');
     }).catch(() => {
-      prompt('Kopyahin ang Order List sa ibaba:', fullText);
+      prompt('Copy the Purchase Order below:', fullText);
     });
   };
 
@@ -597,7 +622,7 @@ export function ReorderPage() {
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
-    showToast('📥 Na-download na ang CSV file ng Re-order!');
+    showToast('Downloaded na ang CSV file ng Re-order!');
   };
 
   // Apply suggested quantities to order_qty for displayed items
@@ -620,7 +645,7 @@ export function ReorderPage() {
       total_cost: newItems.reduce((s, it) => s + (Number(it.total_cost) || 0), 0),
     });
     setIsDirty(true);
-    showToast('🎯 Na-apply na ang Suggested Quantities sa Order Qty!');
+    showToast('Applied na ang Suggested Quantities sa Order Qty!');
   };
 
   // Reset all order_qty to 0 for displayed items
@@ -642,7 +667,7 @@ export function ReorderPage() {
       total_cost: newItems.reduce((s, it) => s + (Number(it.total_cost) || 0), 0),
     });
     setIsDirty(true);
-    showToast('🧹 Naka-default na sa 0 ang lahat ng oorderin sa kategoryang ito!');
+    showToast('Reset all order quantities to 0 for this category!');
   };
 
   // Add custom supply item
@@ -700,7 +725,7 @@ export function ReorderPage() {
       {/* Toast Alert */}
       {toastMsg && (
         <div className="fixed top-4 right-4 z-50 bg-emerald-500 text-white font-medium px-4 py-2.5 rounded-xl shadow-lg flex items-center gap-2 animate-slide-up">
-          <span>✅</span>
+          <svg className="w-4 h-4 text-emerald-400" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" /></svg>
           <span className="text-xs sm:text-sm">{toastMsg}</span>
         </div>
       )}
@@ -708,8 +733,8 @@ export function ReorderPage() {
       {/* Error Alert */}
       {errorMsg && (
         <div className="rounded-xl p-2.5 bg-danger-500/10 border border-danger-500/30 text-danger-400 text-xs sm:text-sm flex items-center justify-between shrink-0">
-          <span>⚠️ {errorMsg}</span>
-          <button onClick={() => setErrorMsg(null)} className="text-danger-300 font-bold ml-2 cursor-pointer">✕</button>
+          <span> {errorMsg}</span>
+          <button onClick={() => setErrorMsg(null)} className="text-danger-300 font-bold ml-2 cursor-pointer"><svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" /></svg></button>
         </div>
       )}
 
@@ -718,7 +743,7 @@ export function ReorderPage() {
         {/* Left: Date & Status */}
         <div className="flex items-center gap-1.5 shrink-0">
           <div className="flex items-center gap-1 bg-surface-900 border border-surface-700/80 rounded-lg px-2 py-0.5 shadow-xs">
-            <span className="text-[11px] text-surface-400">📅</span>
+            <svg className="w-3.5 h-3.5 text-surface-400" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" /></svg>
             <input
               type="date"
               value={orderDate}
@@ -734,25 +759,25 @@ export function ReorderPage() {
               type="button"
               onClick={() => setQuickDate(-1)}
               className="px-1.5 py-0.5 text-[10px] font-medium text-surface-400 hover:text-white rounded hover:bg-surface-800 transition-colors cursor-pointer"
-              title="Kahapon"
+              title="Yesterday"
             >
-              Kahapon
+              Yesterday
             </button>
             <button
               type="button"
               onClick={() => setQuickDate(0)}
               className="px-1.5 py-0.5 text-[10px] font-bold text-primary-400 hover:text-primary-300 rounded hover:bg-surface-800 transition-colors cursor-pointer"
-              title="Ngayon"
+              title="Today"
             >
-              Ngayon
+              Today
             </button>
             <button
               type="button"
               onClick={() => setQuickDate(1)}
               className="px-1.5 py-0.5 text-[10px] font-bold text-emerald-400 hover:text-emerald-300 rounded hover:bg-surface-800 transition-colors cursor-pointer"
-              title="Bukas (Order para sa susunod na araw)"
+              title="Tomorrow (Order for next day)"
             >
-              Bukas 🚀
+              Tomorrow
             </button>
           </div>
 
@@ -766,17 +791,17 @@ export function ReorderPage() {
                   : 'bg-warning-500/20 text-warning-400 border-warning-500/30'
               }`}
             >
-              {activeDeptStatus === 'RECEIVED' ? '✓ Received' : isLocked ? '🔒 Locked' : 'Draft'}
+              {activeDeptStatus === 'RECEIVED' ? 'Received' : isLocked ? 'Locked' : 'Draft'}
             </span>
           )}
 
           {isDirty ? (
             <span className="text-[10px] text-amber-400 font-bold animate-pulse hidden sm:inline">
-              💾
+              <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7H5a2 2 0 00-2 2v9a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-3m-1 4l-3 3m0 0l-3-3m3 3V4" /></svg>
             </span>
           ) : lastSavedTime ? (
             <span className="text-[10px] text-surface-500 hidden sm:inline" title="Last saved">
-              ✓ {lastSavedTime}
+              Saved {lastSavedTime}
             </span>
           ) : null}
         </div>
@@ -790,9 +815,9 @@ export function ReorderPage() {
                 onClick={() => handleSave('DRAFT')}
                 disabled={saving || loading}
                 className="px-2.5 py-1 rounded-lg bg-surface-800 hover:bg-surface-700 text-surface-200 border border-surface-600 text-xs font-bold whitespace-nowrap shrink-0 shadow-xs transition-all cursor-pointer flex items-center gap-1 active:scale-95 disabled:opacity-50"
-                title="I-save ang kasalukuyang draft"
+                title="Save current draft"
               >
-                <span>💾</span>
+                <span><svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7H5a2 2 0 00-2 2v9a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-3m-1 4l-3 3m0 0l-3-3m3 3V4" /></svg></span>
                 <span>{saving ? '...' : 'Save'}</span>
               </button>
 
@@ -801,9 +826,9 @@ export function ReorderPage() {
                 onClick={handleLockReorder}
                 disabled={saving || loading}
                 className="px-2.5 py-1 rounded-lg bg-primary-600 hover:bg-primary-500 text-white text-xs font-bold whitespace-nowrap shrink-0 shadow-xs transition-all cursor-pointer flex items-center gap-1 active:scale-95 disabled:opacity-50"
-                title="I-lock ang Re-Order Sheet para sa negosyong ito"
+                title="Lock Re-Order Sheet for this department"
               >
-                <span>🔒</span>
+                <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" /></svg>
                 <span>Lock</span>
               </button>
             </>
@@ -814,9 +839,9 @@ export function ReorderPage() {
                 onClick={handleReopenReorder}
                 disabled={saving || loading}
                 className="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold whitespace-nowrap shrink-0 shadow-xs transition-all cursor-pointer flex items-center gap-1 active:scale-95 disabled:opacity-50"
-                title="Buksan muli ang Re-Order Sheet"
+                title="Re-open Re-Order Sheet"
               >
-                <span>🔓</span>
+                <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 11V7a4 4 0 118 0m-4 8v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2z" /></svg>
                 <span>Re-open</span>
               </button>
 
@@ -826,9 +851,9 @@ export function ReorderPage() {
                   onClick={handleReceiveDelivery}
                   disabled={saving || loading}
                   className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold whitespace-nowrap shrink-0 shadow-xs transition-all cursor-pointer flex items-center gap-1 active:scale-95 disabled:opacity-50"
-                  title="Tanggapin ang delivery at i-stock in sa inventory"
+                  title="Receive delivery and stock in to inventory"
                 >
-                  <span>📦</span>
+                  <svg className="w-4 h-4 text-primary-400" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4" /></svg>
                   <span>Stock In</span>
                 </button>
               )}
@@ -841,7 +866,7 @@ export function ReorderPage() {
               type="button"
               onClick={() => setIsMoreMenuOpen(prev => !prev)}
               className="p-1 px-1.5 rounded-lg bg-surface-800 hover:bg-surface-700 text-surface-200 border border-surface-700 text-xs font-bold cursor-pointer transition-all active:scale-95 flex items-center"
-              title="Higit pang Aksyon"
+              title="More Actions"
             >
               <span>⋯</span>
             </button>
@@ -860,21 +885,21 @@ export function ReorderPage() {
                       onClick={() => { setQuickDate(-1); setIsMoreMenuOpen(false); }}
                       className="flex-1 py-1 text-[10px] text-surface-300 hover:text-white text-center rounded bg-surface-800"
                     >
-                      Kahapon
+                      Yesterday
                     </button>
                     <button
                       type="button"
                       onClick={() => { setQuickDate(0); setIsMoreMenuOpen(false); }}
                       className="flex-1 py-1 text-[10px] text-primary-300 font-bold text-center rounded bg-surface-800"
                     >
-                      Ngayon
+                      Today
                     </button>
                     <button
                       type="button"
                       onClick={() => { setQuickDate(1); setIsMoreMenuOpen(false); }}
                       className="flex-1 py-1 text-[10px] text-emerald-400 font-bold text-center rounded bg-surface-800"
                     >
-                      Bukas 🚀
+                      Tomorrow
                     </button>
                   </div>
 
@@ -885,7 +910,7 @@ export function ReorderPage() {
                         onClick={() => { handleApplyAllSuggested(); setIsMoreMenuOpen(false); }}
                         className="w-full text-left flex items-center gap-2 px-3 py-2 text-purple-300 hover:bg-surface-700/60 font-semibold cursor-pointer"
                       >
-                        <span>🎯</span>
+                        <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
                         <span>Apply Suggested</span>
                       </button>
                       <button
@@ -893,7 +918,7 @@ export function ReorderPage() {
                         onClick={() => { handleResetAllOrdersToZero(); setIsMoreMenuOpen(false); }}
                         className="w-full text-left flex items-center gap-2 px-3 py-2 text-surface-200 hover:bg-surface-700/60 font-semibold cursor-pointer"
                       >
-                        <span>🧹</span>
+                        <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg>
                         <span>Clear All (0)</span>
                       </button>
                     </>
@@ -903,7 +928,7 @@ export function ReorderPage() {
                     onClick={() => { handleCopyOrder(); setIsMoreMenuOpen(false); }}
                     className="w-full text-left flex items-center gap-2 px-3 py-2 text-sky-300 hover:bg-surface-700/60 font-semibold cursor-pointer"
                   >
-                    <span>📋</span>
+                    <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2" /></svg>
                     <span>Copy List (SMS/Viber)</span>
                   </button>
                   <button
@@ -911,7 +936,7 @@ export function ReorderPage() {
                     onClick={() => { handleExportCSV(); setIsMoreMenuOpen(false); }}
                     className="w-full text-left flex items-center gap-2 px-3 py-2 text-surface-200 hover:bg-surface-700/60 font-semibold cursor-pointer"
                   >
-                    <span>📥</span>
+                    <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" /></svg>
                     <span>Export CSV</span>
                   </button>
                   <button
@@ -919,7 +944,7 @@ export function ReorderPage() {
                     onClick={() => { setIsAddingItem(true); setIsMoreMenuOpen(false); }}
                     className="w-full text-left flex items-center gap-2 px-3 py-2 text-emerald-300 hover:bg-surface-700/60 font-semibold cursor-pointer border-t border-surface-700/40"
                   >
-                    <span>➕</span>
+                    <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" /></svg>
                     <span>Add Custom Supply</span>
                   </button>
                   <button
@@ -927,7 +952,7 @@ export function ReorderPage() {
                     onClick={() => { loadSheet(orderDate, true); setIsMoreMenuOpen(false); }}
                     className="w-full text-left flex items-center gap-2 px-3 py-2 text-surface-300 hover:bg-surface-700/60 font-semibold cursor-pointer border-t border-surface-700/40"
                   >
-                    <span>🔄</span>
+                    <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" /></svg>
                     <span>Recalculate Sheet</span>
                   </button>
                 </div>
@@ -938,41 +963,38 @@ export function ReorderPage() {
       </div>
 
       {/* ── BUSINESS DEPARTMENTS SELECTOR RIBBON ── */}
-      <div className="flex-shrink-0 flex items-center gap-1.5 py-1 flex-nowrap overflow-x-auto no-scrollbar">
-        {departments.map(dept => {
-          const deptCount = (sheet?.items || []).filter(it => getItemDept(it) === dept.id).length;
-          const isSelected = selectedDept === dept.id;
-          const deptSt = getDeptStatus(sheet, dept.id);
-          const statusIcon = deptSt === 'RECEIVED' ? '✅' : (deptSt === 'LOCKED' || deptSt === 'ORDERED' ? '🔒' : null);
-          return (
-            <button
-              key={dept.id}
-              type="button"
-              onClick={() => { setSelectedDept(dept.id); setCategoryFilter(null); setRicePackagingFilter('all'); setSupplierFilter(''); }}
-              className={`h-7 px-3 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer border ${
-                isSelected
-                  ? `${dept.activeColor} shadow-md`
-                  : 'bg-surface-800/80 text-surface-300 border-surface-700/60 hover:bg-surface-700/70 hover:text-white'
-              }`}
-            >
-              <span>{dept.icon}</span>
-              <span>{dept.label}</span>
-              {statusIcon && <span className="text-[10px]" title={`Status: ${deptSt}`}>{statusIcon}</span>}
-              <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-bold ${isSelected ? 'bg-black/25 text-white' : 'bg-surface-700 text-surface-400'}`}>
-                {deptCount}
-              </span>
-            </button>
-          );
-        })}
-      </div>
+      <BusinessFilterRibbon
+        selectedBusiness={selectedDept}
+        showAllOption={false}
+        onSelectBusiness={(deptId: string) => {
+          setSelectedDept(deptId as any);
+          setCategoryFilter(null);
+          setRicePackagingFilter('all');
+          setSupplierFilter('');
+        }}
+      />
 
       {/* Row 2: Type Filter + Category Selector + Packaging Filter + Supplier Filter + Financial Ribbon + Notes */}
       <div className="flex-shrink-0 space-y-1">
-        <div className="flex flex-wrap items-center justify-between gap-1 p-1 px-2 rounded-xl bg-surface-900 border border-surface-700/60 text-xs shadow-xs">
-          {/* Left: Item Type Pills + Category Dropdown + Sukat Dropdown + Supplier Dropdown */}
-          <div className="flex items-center gap-1 flex-wrap shrink-0">
+        <div className="flex flex-wrap items-center justify-between gap-1 p-1 px-2 rounded-xl bg-surface-900 border border-surface-800/60 text-xs shadow-xs">
+          {/* Left: Search + Item Type Pills + Category Dropdown + Sukat Dropdown + Supplier Dropdown */}
+          <div className="flex items-center gap-1.5 flex-wrap shrink-0">
+            {/* Search Input */}
+            <div className="relative min-w-[120px] max-w-[160px] sm:max-w-xs">
+              <svg className="absolute left-2 top-1/2 -translate-y-1/2 w-3 h-3 text-surface-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+              </svg>
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={e => setSearchQuery(e.target.value)}
+                placeholder="Search item or SKU..."
+                className="w-full h-7 pl-7 pr-3 text-[11px] rounded-lg bg-surface-900 border border-surface-800/60 text-surface-100 placeholder-surface-500 focus:outline-none focus:border-primary-500"
+              />
+            </div>
+
             {/* Products vs Supplies toggle */}
-            <div className="flex items-center bg-surface-800/90 border border-surface-700/80 rounded-lg p-0.5 shadow-xs">
+            <div className="flex items-center bg-surface-800/90 border border-surface-800/70 rounded-lg p-0.5 shadow-xs">
               <button
                 type="button"
                 onClick={() => setItemTypeFilter('all')}
@@ -982,7 +1004,7 @@ export function ReorderPage() {
                     : 'text-surface-400 hover:text-surface-200'
                 }`}
               >
-                Lahat ({deptAllItems.length})
+                All ({deptAllItems.length})
               </button>
               <button
                 type="button"
@@ -993,7 +1015,7 @@ export function ReorderPage() {
                     : 'text-surface-400 hover:text-surface-200'
                 }`}
               >
-                <span>🛒</span>
+                <svg className="w-4 h-4 text-primary-400" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 3h2l.4 2M7 13h10l4-8H5.4M7 13L5.4 5M7 13l-2.293 2.293c-.63.63-.184 1.707.707 1.707H17m0 0a2 2 0 100 4 2 2 0 000-4zm-8 2a2 2 0 11-4 0 2 2 0 014 0z" /></svg>
                 <span>Products ({productCount})</span>
               </button>
               <button
@@ -1005,7 +1027,7 @@ export function ReorderPage() {
                     : 'text-surface-400 hover:text-surface-200'
                 }`}
               >
-                <span>📦</span>
+                <svg className="w-4 h-4 text-primary-400" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4" /></svg>
                 <span>Supplies ({supplyCount})</span>
               </button>
             </div>
@@ -1017,12 +1039,12 @@ export function ReorderPage() {
                 const val = e.target.value;
                 setCategoryFilter(val ? Number(val) : null);
               }}
-              className="px-2 py-0.5 rounded-lg bg-surface-800 border border-surface-700/80 text-surface-100 text-xs font-bold focus:outline-none focus:border-primary-500 cursor-pointer shadow-xs max-w-[135px] sm:max-w-xs truncate"
+              className="h-7 px-2 rounded-lg bg-surface-900 border border-surface-800/60 text-surface-200 text-[11px] font-semibold focus:outline-none focus:border-primary-500 cursor-pointer shadow-xs max-w-[160px] sm:max-w-xs truncate"
             >
-              <option value="">🏷️ Lahat ng Kategorya ({reorderCategories.length})</option>
+              <option value="">All Categories ({departments.find(d => d.id === selectedDept)?.label || ''})</option>
               {reorderCategories.map(cat => (
                 <option key={cat.id} value={cat.id}>
-                  {getCategoryIcon(cat.name)} {cat.name} ({cat.count})
+                  {cat.name} ({cat.count})
                 </option>
               ))}
             </select>
@@ -1032,8 +1054,8 @@ export function ReorderPage() {
               <select
                 value={ricePackagingFilter}
                 onChange={e => setRicePackagingFilter(e.target.value as RicePackagingFilter)}
-                className="px-2 py-0.5 rounded-lg bg-surface-800 border border-amber-600/60 text-amber-300 text-xs font-bold focus:outline-none focus:border-amber-500 cursor-pointer shadow-xs max-w-[130px] sm:max-w-xs truncate"
-                title="I-filter ayon sa Sukat / Packaging"
+                className="h-7 px-2 rounded-lg bg-surface-900 border border-amber-600/60 text-amber-300 text-[11px] font-bold focus:outline-none focus:border-amber-500 cursor-pointer shadow-xs max-w-[130px] sm:max-w-xs truncate"
+                title="Filter by packaging size"
               >
                 {RICE_PACKAGING_OPTIONS.map(opt => (
                   <option key={opt.key} value={opt.key}>
@@ -1048,12 +1070,12 @@ export function ReorderPage() {
               value={supplierFilter}
               onChange={e => setSupplierFilter(e.target.value)}
               className="px-2 py-0.5 rounded-lg bg-surface-800 border border-surface-700/80 text-surface-100 text-xs font-bold focus:outline-none focus:border-primary-500 cursor-pointer shadow-xs max-w-[145px] sm:max-w-xs truncate"
-              title="I-filter ayon sa Supplier ng negosyong ito"
+              title="Filter by supplier for this department"
             >
-              <option value="">🏢 Lahat ng Supplier ({deptSuppliers.length})</option>
+              <option value="">All Suppliers ({deptSuppliers.length})</option>
               {deptSuppliers.map(sup => (
                 <option key={sup} value={sup}>
-                  🏪 {sup}
+                  {sup}
                 </option>
               ))}
             </select>
@@ -1066,7 +1088,7 @@ export function ReorderPage() {
             </span>
             <span className="text-surface-700">•</span>
             <span className="text-surface-400">
-              Halaga: <strong className="text-amber-400 font-extrabold">{formatCurrency(displayedTotalCost)}</strong>
+              Total Cost: <strong className="text-amber-400 font-extrabold">{formatCurrency(displayedTotalCost)}</strong>
             </span>
             <span className="text-surface-700 hidden md:inline">•</span>
             <span className="text-surface-400 hidden md:inline">
@@ -1082,7 +1104,7 @@ export function ReorderPage() {
               className="px-2 py-0.5 rounded-lg text-xs font-bold border transition-all flex items-center gap-1 cursor-pointer bg-surface-800 text-surface-300 border-surface-700/80 hover:bg-surface-700"
               title="Toggle Notes & Supplier details"
             >
-              <span>📝</span>
+              <svg className="w-4 h-4 text-primary-400" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" /></svg>
               <span className="text-[10px] hidden xs:inline">Notes</span>
               <span className="text-[9px]">{isNotesOpen ? '▲' : '▼'}</span>
             </button>
@@ -1103,7 +1125,7 @@ export function ReorderPage() {
                 }}
                 className="bg-surface-800 border border-surface-700 text-surface-200 rounded-lg px-2 py-1 text-xs focus:outline-none focus:border-primary-500 w-full sm:w-48 cursor-pointer"
               >
-                <option value="">— Piliin ang Supplier —</option>
+                <option value="">— Select Supplier —</option>
                 {suppliers.map(s => (
                   <option key={s.id} value={s.name}>{s.name}</option>
                 ))}
@@ -1111,7 +1133,7 @@ export function ReorderPage() {
             </div>
 
             <div className="flex items-center gap-1.5 w-full sm:flex-1">
-              <span className="text-surface-400 text-[11px] whitespace-nowrap">Paalala:</span>
+              <span className="text-surface-400 text-[11px] whitespace-nowrap">Note:</span>
               <input
                 type="text"
                 value={sheet.notes || ''}
@@ -1119,7 +1141,7 @@ export function ReorderPage() {
                   setSheet({ ...sheet, notes: e.target.value });
                   setIsDirty(true);
                 }}
-                placeholder="Hal. Paki-deliver bago mag-3pm..."
+                placeholder="e.g. Please deliver before 3:00 PM..."
                 className="bg-surface-800 border border-surface-700 text-surface-200 rounded-lg px-2.5 py-1 text-xs focus:outline-none focus:border-primary-500 w-full"
               />
             </div>
@@ -1130,17 +1152,17 @@ export function ReorderPage() {
         {isAddingItem && (
           <div className="p-2 sm:p-2.5 bg-surface-950/90 rounded-xl border border-surface-700/80 grid grid-cols-1 sm:grid-cols-5 gap-2 items-end text-xs shadow-sm animate-fade-in">
             <div className="sm:col-span-2">
-              <label className="text-[10px] font-medium text-surface-400 block mb-0.5">Pangalan ng Item / Supply</label>
+              <label className="text-[10px] font-medium text-surface-400 block mb-0.5">Item / Supply Name</label>
               <input
                 type="text"
-                placeholder="Hal. Uling, Tuhog, Suka..."
+                placeholder="e.g. Charcoal, Skewers, Sauce..."
                 value={newItemName}
                 onChange={e => setNewItemName(e.target.value)}
                 className="w-full bg-surface-800 border border-surface-700 text-surface-100 rounded-lg px-2 py-1 text-xs focus:outline-none focus:border-primary-500"
               />
             </div>
             <div>
-              <label className="text-[10px] font-medium text-surface-400 block mb-0.5">Dami (Qty)</label>
+              <label className="text-[10px] font-medium text-surface-400 block mb-0.5">Quantity</label>
               <input
                 type="number"
                 value={newItemQty}
@@ -1152,7 +1174,7 @@ export function ReorderPage() {
               />
             </div>
             <div>
-              <label className="text-[10px] font-medium text-surface-400 block mb-0.5">Presyo (₱)</label>
+              <label className="text-[10px] font-medium text-surface-400 block mb-0.5">Price (₱)</label>
               <input
                 type="number"
                 value={newItemPrice}
@@ -1187,7 +1209,7 @@ export function ReorderPage() {
                 onClick={() => setIsAddingItem(false)}
                 className="px-2 py-1 bg-surface-800 hover:bg-surface-700 text-surface-400 text-xs rounded-lg cursor-pointer"
               >
-                ✕
+                <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" /></svg>
               </button>
             </div>
           </div>
@@ -1202,27 +1224,27 @@ export function ReorderPage() {
           </div>
         ) : !sheet || displayedItems.length === 0 ? (
           <div className="text-center py-16">
-            <span className="text-4xl mb-3 block">📋</span>
-            <p className="text-surface-300 font-medium">Walang produkto sa kategoryang ito</p>
+            <div className="w-12 h-12 rounded-2xl bg-surface-800 border border-surface-700/60 flex items-center justify-center text-surface-400 mb-2 mx-auto"><svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2" /></svg></div>
+            <p className="text-surface-300 font-medium">No products in this category</p>
           </div>
         ) : (
           <div className="flex-1 min-h-0 overflow-y-auto overflow-x-auto">
             <table className="w-full text-left border-collapse whitespace-nowrap">
               <thead className="sticky top-0 bg-surface-900 border-b border-surface-700/60 z-20 shadow-sm">
                 <tr>
-                  <th className="px-2 py-1.5 text-[11px] font-bold text-surface-300 uppercase tracking-wider text-left min-w-[95px]">
+                  <th className="px-2 py-1.5 text-[11px] font-bold text-surface-300 uppercase tracking-wider text-left min-w-[120px] sm:min-w-[160px]">
                     PRODUCT
                   </th>
-                  <th className="px-1 py-1.5 text-[11px] font-bold text-surface-200 uppercase tracking-wider text-center min-w-[42px]" title={isBbqCategory ? 'Target Prep Limit' : 'Par Stock / Target'}>
+                  <th className="px-1.5 py-1.5 text-[11px] font-bold text-surface-200 uppercase tracking-wider text-center min-w-[76px] sm:min-w-[86px]" title={isBbqCategory ? 'Target Prep Limit' : 'Par Stock / Target'}>
                     TARGET
                   </th>
-                  <th className="px-1 py-1.5 text-[11px] font-bold text-purple-300 uppercase tracking-wider text-center min-w-[40px]" title="Suggested Replenishment Qty">
+                  <th className="px-1.5 py-1.5 text-[11px] font-bold text-purple-300 uppercase tracking-wider text-center min-w-[55px] sm:min-w-[65px]" title="Suggested Replenishment Qty">
                     SUGG
                   </th>
-                  <th className="px-1 py-1.5 text-[11px] font-bold text-primary-300 uppercase tracking-wider text-center min-w-[46px]" title="Order Quantity">
+                  <th className="px-1.5 py-1.5 text-[11px] font-bold text-primary-300 uppercase tracking-wider text-center min-w-[76px] sm:min-w-[86px]" title="Order Quantity">
                     ORDER
                   </th>
-                  <th className="px-2 py-1.5 text-[11px] font-bold text-amber-300 uppercase tracking-wider text-right min-w-[55px]" title="Total Cost">
+                  <th className="px-2 py-1.5 text-[11px] font-bold text-amber-300 uppercase tracking-wider text-right min-w-[75px] sm:min-w-[85px]" title="Total Cost">
                     TOTAL
                   </th>
                 </tr>
@@ -1235,6 +1257,7 @@ export function ReorderPage() {
                   const isZero = (item.order_qty || 0) === 0;
                   const isFastMoving = item.suggested_qty > 0 && item.suggested_qty >= (item.target_stock || 10) * 0.6;
                   const isSlowMoving = prevStockVal >= (item.target_stock || 10) && item.suggested_qty === 0;
+                  const catProd = catalogMap.byId.get(item.product_id) || catalogMap.byName.get(item.product_name.toLowerCase().trim());
 
                   return (
                     <tr
@@ -1245,28 +1268,36 @@ export function ReorderPage() {
                     >
                       {/* Col 1: PRODUCT + Price + Prev Stock */}
                       <td className="px-2 py-2 sm:py-2.5">
-                        <div className="flex items-center gap-1 flex-wrap">
-                          <p className="text-surface-100 font-semibold text-xs truncate max-w-[105px] sm:max-w-none">
-                            {item.product_name}
-                          </p>
-                          {item.item_type === 'supply' && (
-                            <span className="text-[9px] bg-amber-500/20 text-amber-300 px-1 py-0.2 rounded font-bold border border-amber-500/40">
-                              Supply
-                            </span>
-                          )}
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <ProductImage
+                            src={catProd?.image_path}
+                            alt={item.product_name}
+                            category={item.category_name}
+                            className="w-8 h-8 rounded-lg"
+                          />
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-1 flex-wrap">
+                              <p className="text-surface-100 font-semibold text-xs truncate max-w-[105px] sm:max-w-none">
+                                {item.product_name}
+                              </p>
+                              {item.item_type === 'supply' && (
+                                <span className="text-[9px] bg-amber-500/20 text-amber-300 px-1 py-0.2 rounded font-bold border border-amber-500/40">
+                                  Supply
+                                </span>
+                              )}
                           {isLowStock && (
-                            <span className="text-[9px] bg-rose-500/20 text-rose-300 px-1 py-0.2 rounded font-bold border border-rose-500/40" title="Kritikal: Mababa na ang stock sa estante">
+                            <span className="text-[9px] bg-rose-500/20 text-rose-300 px-1 py-0.2 rounded font-bold border border-rose-500/40" title="Critical: Low shelf stock">
                               LOW
                             </span>
                           )}
                           {isFastMoving && (
-                            <span className="text-[9px] bg-emerald-500/20 text-emerald-300 px-1 py-0.2 rounded font-bold border border-emerald-500/40" title="Mabilis mabenta, nangangailangan ng replenishment">
-                              🔥 Fast
+                            <span className="text-[9px] bg-emerald-500/20 text-emerald-300 px-1 py-0.2 rounded font-bold border border-emerald-500/40" title="Fast moving: High demand, requires replenishment">
+                              Fast
                             </span>
                           )}
                           {isSlowMoving && (
-                            <span className="text-[9px] bg-surface-700/80 text-surface-400 px-1 py-0.2 rounded font-medium border border-surface-600/60" title="Walang gaanong bawas, nakatengga ang stock">
-                              💤 Slow
+                            <span className="text-[9px] bg-surface-700/80 text-surface-400 px-1 py-0.2 rounded font-medium border border-surface-600/60" title="Low turnover, slow-moving stock">
+                              Slow
                             </span>
                           )}
                         </div>
@@ -1290,21 +1321,35 @@ export function ReorderPage() {
                                   setEditingPriceKey(null);
                                 }
                               }}
-                              className="w-14 h-5 px-1 bg-surface-800 border border-amber-500/80 rounded text-amber-300 text-[10px] font-bold focus:outline-none"
+                              className="w-20 h-6 px-1.5 bg-surface-800 border border-amber-500/80 rounded text-amber-300 text-xs font-bold tabular-nums [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none focus:outline-none"
                             />
                           ) : (
                             <span
                               onClick={() => !isLocked && setEditingPriceKey(item.product_name)}
                               className={`text-amber-400 font-bold ${!isLocked ? 'cursor-pointer hover:underline' : ''}`}
-                              title={!isLocked ? 'Pindutin upang i-edit ang presyo' : ''}
+                              title={!isLocked ? 'Click to edit price' : ''}
                             >
                               {formatCurrency(item.reseller_price)}
+                            </span>
+                          )}
+                          {item.current_cost !== undefined && item.current_cost > 0 && Math.abs(item.reseller_price - item.current_cost) >= 0.01 && (
+                            <span
+                              className={`text-[9px] px-1 py-0.2 rounded font-bold border ${
+                                item.reseller_price > item.current_cost
+                                  ? 'bg-rose-500/20 text-rose-300 border-rose-500/40'
+                                  : 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
+                              }`}
+                              title={item.reseller_price > item.current_cost ? `Cost price increased by ${formatCurrency(item.reseller_price - item.current_cost)}` : `Cost savings of ${formatCurrency(item.current_cost - item.reseller_price)}`}
+                            >
+                              {item.reseller_price > item.current_cost ? `▲ +${formatCurrency(item.reseller_price - item.current_cost)}` : `▼ -${formatCurrency(item.current_cost - item.reseller_price)}`}
                             </span>
                           )}
                           <span>•</span>
                           <span title="Prev Stock / Leftover">{safeQty(item.prev_stock ?? item.unsold_qty, isWeightItem)} prev</span>
                         </div>
-                      </td>
+                      </div>
+                    </div>
+                  </td>
 
                       {/* Col 2: TARGET */}
                       <td className="px-1 py-2 sm:py-2.5 text-center">
@@ -1312,13 +1357,13 @@ export function ReorderPage() {
                           <input
                             type="number"
                             min="0"
-                            step={isWeightItem ? '0.1' : '1'}
+                            step={isWeightItem ? '0.01' : '1'}
                             value={Number(item.target_stock) === 0 ? '' : safeQty(item.target_stock, isWeightItem)}
-                            placeholder="0"
+                            placeholder={isWeightItem ? "0.00" : "0"}
                             onFocus={e => e.target.select()}
                             onClick={e => (e.target as HTMLInputElement).select()}
                             onChange={e => handleItemChange(item.product_name, 'target_stock', e.target.value)}
-                            className="w-10 sm:w-11 h-7 mx-auto px-0.5 text-center rounded bg-surface-800 border border-surface-700 text-surface-100 text-xs font-bold focus:border-primary-400 focus:outline-none"
+                            className="w-18 sm:w-20 h-7.5 mx-auto px-1 text-center rounded-lg bg-surface-800 border border-surface-700 text-surface-100 text-xs font-bold tabular-nums [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none focus:border-primary-400 focus:outline-none"
                             title={isBbqCategory ? 'Target Prep Limit' : 'Par Stock / Target'}
                           />
                         ) : (
@@ -1330,7 +1375,7 @@ export function ReorderPage() {
 
                       {/* Col 3: SUGG */}
                       <td className="px-1 py-2 sm:py-2.5 text-center">
-                        <span className="px-1.5 py-0.5 rounded bg-purple-500/20 text-purple-300 font-bold text-xs">
+                        <span className="px-1.5 py-0.5 rounded bg-purple-500/20 text-purple-300 font-bold text-xs tabular-nums">
                           {safeQty(item.suggested_qty, isWeightItem)}
                         </span>
                       </td>
@@ -1341,17 +1386,17 @@ export function ReorderPage() {
                           <input
                             type="number"
                             min="0"
-                            step={isWeightItem ? '0.05' : '1'}
+                            step={isWeightItem ? '0.01' : '1'}
                             value={Number(item.order_qty) === 0 ? '' : safeQty(item.order_qty, isWeightItem)}
-                            placeholder="0"
+                            placeholder={isWeightItem ? "0.00" : "0"}
                             onFocus={e => e.target.select()}
                             onClick={e => (e.target as HTMLInputElement).select()}
                             onChange={e => handleItemChange(item.product_name, 'order_qty', e.target.value)}
-                            className="w-11 sm:w-12 h-7 mx-auto px-0.5 text-center rounded bg-surface-800 border border-primary-500/50 text-primary-300 text-xs font-black focus:border-primary-400 focus:outline-none"
-                            title="Dami na oorderin"
+                            className="w-18 sm:w-20 h-7.5 mx-auto px-1 text-center rounded-lg bg-surface-800 border border-primary-500/50 text-primary-300 text-xs font-black tabular-nums [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none focus:border-primary-400 focus:outline-none"
+                            title="Order quantity"
                           />
                         ) : (
-                          <span className="text-xs font-black text-primary-300">
+                          <span className="text-xs font-black text-primary-300 tabular-nums">
                             {safeQty(item.order_qty, isWeightItem)}
                           </span>
                         )}
@@ -1374,7 +1419,7 @@ export function ReorderPage() {
           <div className="flex-shrink-0 px-2.5 sm:px-3 py-1.5 bg-surface-900 border-t border-surface-700/60 flex items-center justify-between text-[11px] sm:text-xs flex-nowrap gap-1">
             <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0 whitespace-nowrap">
               <span className="text-surface-400">
-                Kabuuan: <strong className="text-surface-200">{displayedItems.length} items</strong>
+                Total: <strong className="text-surface-200">{displayedItems.length} items</strong>
               </span>
               <span className="text-surface-600">•</span>
               <span className="text-surface-400">

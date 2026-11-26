@@ -8,6 +8,8 @@ import { fetchProductUpdates } from '../../api/sync';
 import { replaceAllProducts } from '../../db/productRepository';
 import type { AppSettings } from '../../types/common';
 import { useAuthStore } from '../../features/security/authStore';
+import { getAllStaff, saveStaffMember } from '../../db/staffRepository';
+import type { StaffMember, StaffRole } from '../../types/staff';
 import { createFullSystemBackup, restoreFullSystemBackup } from '../../utils/backupRestore';
 import { compressImageFile, isValidImageUrl } from '../../utils/imageCompressor';
 import { notifyStoreProfileUpdated } from '../../hooks/useStoreProfile';
@@ -34,6 +36,9 @@ export function SettingsPage() {
 
   // Cashier staff management
   const [newCashierName, setNewCashierName] = useState('');
+  const [newCashierPin, setNewCashierPin] = useState('1111');
+  const [newCashierRole, setNewCashierRole] = useState<StaffRole>('cashier');
+  const [staffList, setStaffList] = useState<StaffMember[]>(() => getAllStaff());
 
   // Manager PIN
   const [managerPin, setManagerPin] = useState('1234');
@@ -100,10 +105,10 @@ export function SettingsPage() {
           setSettings(JSON.parse(cached));
           setError(null);
         } catch {
-          setError(err instanceof Error ? err.message : 'Nabigong i-load ang settings');
+          setError(err instanceof Error ? err.message : 'Failed to load system settings');
         }
       } else {
-        setError(err instanceof Error ? err.message : 'Nabigong i-load ang settings');
+        setError(err instanceof Error ? err.message : 'Failed to load system settings');
       }
     } finally {
       setLoading(false);
@@ -145,20 +150,20 @@ export function SettingsPage() {
     try {
       const compressed = await compressImageFile(file, { maxWidth: 300, maxHeight: 300, quality: 0.9 });
       await handleSaveSetting('store_logo', compressed);
-      setLogoNotice('✓ Matagumpay na nai-save ang Store Logo!');
+      setLogoNotice('Store logo updated successfully!');
       setTimeout(() => setLogoNotice(null), 3500);
     } catch (err) {
       console.error('Failed to process logo:', err);
-      alert('Hindi ma-proseso ang larawan ng logo. Subukan ang ibang picture.');
+      alert('Unable to process the image file. Please try a different image format (PNG, JPG, WebP).');
     } finally {
       setLogoLoading(false);
     }
   };
 
   const handleRemoveLogo = async () => {
-    if (!confirm('Nais mo bang alisin ang kasalukuyang Store Logo?')) return;
+    if (!confirm('Are you sure you want to remove the current store logo?')) return;
     await handleSaveSetting('store_logo', '');
-    setLogoNotice('✓ Naalis ang Store Logo.');
+    setLogoNotice('Store logo removed.');
     setTimeout(() => setLogoNotice(null), 2500);
   };
 
@@ -194,7 +199,7 @@ export function SettingsPage() {
 
   function handleSaveManagerPin() {
     if (!newManagerPin || newManagerPin.length < 4) {
-      setPinMsg({ type: 'err', text: 'Ang PIN ay dapat hindi bababa sa 4 digits.' });
+      setPinMsg({ type: 'err', text: 'PIN code must be at least 4 digits.' });
       return;
     }
     if (newManagerPin !== confirmPin) {
@@ -208,7 +213,7 @@ export function SettingsPage() {
       setManagerPin(newManagerPin);
       setNewManagerPin('');
       setConfirmPin('');
-      setPinMsg({ type: 'ok', text: '✓ Manager PIN updated successfully!' });
+      setPinMsg({ type: 'ok', text: 'Manager PIN updated successfully!' });
       setTimeout(() => setPinMsg(null), 3000);
     } catch {
       setPinMsg({ type: 'err', text: 'Failed to save Manager PIN.' });
@@ -231,7 +236,7 @@ export function SettingsPage() {
     setBackupMsg(null);
     try {
       await createFullSystemBackup();
-      setBackupMsg({ type: 'ok', text: '✓ System backup archive (.posbackup) downloaded successfully!' });
+      setBackupMsg({ type: 'ok', text: 'System backup archive (.posbackup) downloaded successfully!' });
       setTimeout(() => setBackupMsg(null), 5000);
     } catch (err) {
       setBackupMsg({ type: 'err', text: err instanceof Error ? err.message : 'Backup generation failed.' });
@@ -288,13 +293,22 @@ export function SettingsPage() {
   const handleAddCashier = () => {
     const trimmed = newCashierName.trim();
     if (!trimmed) return;
-    if (cashierChips.some((c: string) => c.toLowerCase() === trimmed.toLowerCase())) {
-      alert('This cashier name already exists in the active roster.');
+    if (staffList.some(s => s.name.toLowerCase() === trimmed.toLowerCase())) {
+      alert('This staff name already exists in the active roster.');
       return;
     }
+    const pin = newCashierPin.trim() || '1111';
+    saveStaffMember({
+      name: trimmed,
+      role: newCashierRole,
+      pin,
+      is_active: true,
+    });
+    setStaffList(getAllStaff());
     const updated = [...cashierChips, trimmed].join(', ');
     handleSaveCashierList(updated);
     setNewCashierName('');
+    setNewCashierPin('1111');
   };
 
   const handleRemoveCashier = (nameToRemove: string) => {
@@ -330,7 +344,7 @@ export function SettingsPage() {
       <div className="space-y-4 animate-fade-in p-4 max-w-lg mx-auto">
         <h1 className="text-xl font-bold text-surface-100">Settings</h1>
         <div className="bg-rose-500/10 border border-rose-500/30 rounded-2xl p-6 text-center space-y-3">
-          <p className="text-rose-400 text-sm font-semibold">⚠️ {error ?? 'Failed to load system settings'}</p>
+          <p className="text-rose-400 text-sm font-semibold">{error ?? 'Failed to load system settings'}</p>
           <button
             onClick={loadSettings}
             className="px-4 py-2 rounded-xl bg-primary-600 hover:bg-primary-500 text-white text-xs font-bold cursor-pointer transition-colors"
@@ -348,7 +362,7 @@ export function SettingsPage() {
       <div className="flex items-center justify-between pb-1 shrink-0">
         <div>
           <h1 className="text-xl sm:text-2xl font-black text-surface-50 tracking-tight flex items-center gap-2">
-            <span>⚙️</span> <span>System Settings</span>
+            <svg className="w-4 h-4 text-primary-400" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" /><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" /></svg> <span>System Settings</span>
           </h1>
           <p className="text-surface-400 mt-0.5 text-xs sm:text-sm">
             Business Profile, Receipt Hardware, Staff Security & System Recovery
@@ -357,12 +371,48 @@ export function SettingsPage() {
       </div>
 
       {/* Enterprise Segmented Tabs (Fixed height, no shrink) */}
-      <div className="flex items-center gap-1.5 p-1 bg-surface-900 border border-surface-800 rounded-2xl overflow-x-auto no-scrollbar shadow-xs shrink-0 min-h-[48px]">
+      <div className="flex items-center gap-1 p-1 bg-surface-900/80 border border-surface-800/50 rounded-xl overflow-x-auto no-scrollbar shadow-xs shrink-0">
         {[
-          { id: 'branding', label: 'Store Profile', icon: '🏪', desc: 'Identity & Details' },
-          { id: 'receipt', label: 'Receipt & Hardware', icon: '🖨️', desc: 'Thermal Printing' },
-          { id: 'security', label: 'Security & Staff', icon: '🛡️', desc: 'PIN & Safeguards' },
-          { id: 'backup', label: 'Backup & Recovery', icon: '💾', desc: 'System Archive' },
+          {
+            id: 'branding',
+            label: 'Store Profile',
+            desc: 'Identity & Details',
+            icon: (
+              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4" />
+              </svg>
+            ),
+          },
+          {
+            id: 'receipt',
+            label: 'Receipt & Hardware',
+            desc: 'Thermal Printing',
+            icon: (
+              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z" />
+              </svg>
+            ),
+          },
+          {
+            id: 'security',
+            label: 'Security & Staff',
+            desc: 'PIN & Safeguards',
+            icon: (
+              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
+              </svg>
+            ),
+          },
+          {
+            id: 'backup',
+            label: 'Backup & Recovery',
+            desc: 'System Archive',
+            icon: (
+              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M4 7v10c0 2.21 3.582 4 8 4s8-1.79 8-4V7M4 7c0 2.21 3.582 4 8 4s8-1.79 8-4M4 7c0-2.21 3.582-4 8-4s8 1.79 8 4m0 5c0 2.21-3.582 4-8 4s-8-1.79-8-4" />
+              </svg>
+            ),
+          },
         ].map(tab => {
           const isActive = activeTab === tab.id;
           return (
@@ -370,13 +420,13 @@ export function SettingsPage() {
               key={tab.id}
               type="button"
               onClick={() => setActiveTab(tab.id as SettingsTab)}
-              className={`flex-1 min-w-[140px] sm:min-w-0 h-10 px-3.5 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2 cursor-pointer shrink-0 ${
+              className={`flex-1 min-w-[140px] sm:min-w-0 h-10 px-3.5 rounded-xl text-xs font-semibold transition-all flex items-center justify-center gap-2 cursor-pointer shrink-0 ${
                 isActive
-                  ? 'bg-primary-600 text-white shadow-sm border border-primary-500'
-                  : 'text-surface-400 hover:text-surface-200 hover:bg-surface-800/60 border border-transparent'
+                  ? 'bg-primary-600 text-white shadow-xs'
+                  : 'text-surface-400 hover:text-surface-100 hover:bg-surface-800/60'
               }`}
             >
-              <span className="text-base">{tab.icon}</span>
+              <span className="shrink-0">{tab.icon}</span>
               <span className="truncate">{tab.label}</span>
             </button>
           );
@@ -389,10 +439,10 @@ export function SettingsPage() {
       {activeTab === 'branding' && (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 items-start animate-fade-in">
           {/* Logo Uploader Card (Left) */}
-          <section className="bg-surface-900/90 border border-surface-750 rounded-2xl p-4 sm:p-5 shadow-xs space-y-4">
+          <section className="bg-surface-900/80 border border-surface-800/40 rounded-2xl p-4 sm:p-5 shadow-xs space-y-4">
             <div className="border-b border-surface-800 pb-3">
               <h3 className="text-sm font-bold text-surface-100 flex items-center gap-2">
-                <span>🖼️</span> <span>Store Logo & Brand Avatar</span>
+                <span>Store Logo & Brand Avatar</span>
               </h3>
               <p className="text-[11px] text-surface-400 mt-0.5">
                 Displayed on sidebar navigation, mobile drawer, and printed receipts
@@ -414,7 +464,7 @@ export function SettingsPage() {
               className={`relative flex flex-col items-center justify-center p-6 rounded-2xl border-2 border-dashed transition-all ${
                 isDraggingLogo
                   ? 'border-primary-500 bg-primary-500/10'
-                  : 'border-surface-700 bg-surface-950/60 hover:border-surface-600'
+                  : 'border-surface-800/80 bg-surface-950/60 hover:border-surface-600'
               }`}
             >
               {logoLoading ? (
@@ -432,12 +482,14 @@ export function SettingsPage() {
                       className="w-full h-full object-cover"
                     />
                   </div>
-                  <span className="text-[11px] font-bold text-emerald-400">✓ Active Store Logo</span>
+                  <span className="text-[11px] font-bold text-emerald-400">Active Store Logo</span>
                 </div>
               ) : (
                 <div className="flex flex-col items-center gap-2 text-surface-400 text-center select-none py-4">
-                  <div className="w-16 h-16 rounded-2xl bg-surface-800/80 border border-surface-700 flex items-center justify-center text-3xl">
-                    🏪
+                  <div className="w-16 h-16 rounded-2xl bg-surface-800/80 border border-surface-800/60 flex items-center justify-center text-surface-500">
+                    <svg className="w-8 h-8" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4" />
+                    </svg>
                   </div>
                   <p className="text-xs font-semibold text-surface-200">No Logo Configured</p>
                   <p className="text-[10px] text-surface-500 max-w-[200px]">
@@ -461,17 +513,21 @@ export function SettingsPage() {
                 disabled={logoLoading}
                 className="flex-1 py-2.5 px-3 rounded-xl bg-primary-600 hover:bg-primary-500 text-white text-xs font-bold transition-all shadow-sm cursor-pointer flex items-center justify-center gap-1.5 active:scale-95"
               >
-                <span>📁</span>
+                <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
+                </svg>
                 <span>{settings.store_logo ? 'Change Logo' : 'Upload Store Logo'}</span>
               </button>
               {settings.store_logo && (
                 <button
                   type="button"
                   onClick={handleRemoveLogo}
-                  className="py-2.5 px-3 rounded-xl bg-surface-800 hover:bg-rose-500/20 text-surface-400 hover:text-rose-300 border border-surface-700 text-xs font-bold transition-colors cursor-pointer"
+                  className="py-2.5 px-3 rounded-xl bg-surface-800 hover:bg-rose-500/20 text-surface-400 hover:text-rose-300 border border-surface-800/80 text-xs font-bold transition-colors cursor-pointer"
                   title="Remove Logo"
                 >
-                  <span>🗑️</span>
+                  <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                  </svg>
                 </button>
               )}
               <input
@@ -487,15 +543,15 @@ export function SettingsPage() {
             </div>
 
             <p className="text-[10px] text-surface-500 leading-tight">
-              💡 Tip: Supports <strong>Ctrl + V</strong> paste from screenshots or web. Automatically compressed into lightweight offline storage.
+              Tip: Supports <strong>Ctrl + V</strong> paste from screenshots or web. Automatically compressed into lightweight offline storage.
             </p>
           </section>
 
           {/* Business Information Form (Right, 2 Columns) */}
-          <section className="lg:col-span-2 bg-surface-900/90 border border-surface-750 rounded-2xl divide-y divide-surface-800/80 shadow-xs">
-            <div className="p-4 sm:p-5 bg-surface-850/50 rounded-t-2xl">
+          <section className="lg:col-span-2 bg-surface-900/80 border border-surface-800/40 rounded-2xl divide-y divide-surface-800/40 shadow-xs">
+            <div className="p-4 sm:p-5 bg-surface-850/30 rounded-t-2xl">
               <h3 className="text-sm font-bold text-surface-100 flex items-center gap-2">
-                <span>🏢</span> <span>Business Profile & Identity</span>
+                <span>Business Profile & Identity</span>
               </h3>
               <p className="text-[11px] text-surface-400 mt-0.5">
                 Primary business details displayed across the system and printed on customer receipts
@@ -581,10 +637,10 @@ export function SettingsPage() {
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 items-start animate-fade-in">
           {/* Printer Configuration Form (Left, 2 cols) */}
           <div className="lg:col-span-2 space-y-4">
-            <section className="bg-surface-900/90 border border-surface-750 rounded-2xl divide-y divide-surface-800/80 shadow-xs">
-              <div className="p-4 sm:p-5 bg-surface-850/50 rounded-t-2xl">
+            <section className="bg-surface-900/80 border border-surface-800/40 rounded-2xl divide-y divide-surface-800/40 shadow-xs">
+              <div className="p-4 sm:p-5 bg-surface-850/30 rounded-t-2xl">
                 <h3 className="text-sm font-bold text-surface-100 flex items-center gap-2">
-                  <span>⚙️</span> <span>Thermal Printer Hardware Settings</span>
+                  <svg className="w-4 h-4 text-primary-400" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" /><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" /></svg> <span>Thermal Printer Hardware Settings</span>
                 </h3>
                 <p className="text-[11px] text-surface-400 mt-0.5">
                   Configure thermal roll paper width and automated printing behaviors
@@ -604,7 +660,7 @@ export function SettingsPage() {
                     className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer border ${
                       (settings.printer_width || '58mm') === '58mm'
                         ? 'bg-primary-600 text-white border-primary-500 shadow-sm'
-                        : 'bg-surface-800 text-surface-300 border-surface-700 hover:bg-surface-750'
+                        : 'bg-surface-800 text-surface-300 border-surface-800/60 hover:bg-surface-750'
                     }`}
                   >
                     58mm (Compact Roll)
@@ -615,7 +671,7 @@ export function SettingsPage() {
                     className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer border ${
                       settings.printer_width === '80mm'
                         ? 'bg-primary-600 text-white border-primary-500 shadow-sm'
-                        : 'bg-surface-800 text-surface-300 border-surface-700 hover:bg-surface-750'
+                        : 'bg-surface-800 text-surface-300 border-surface-800/60 hover:bg-surface-750'
                     }`}
                   >
                     80mm (Wide Roll)
@@ -627,7 +683,7 @@ export function SettingsPage() {
               <div className="p-4 sm:p-5 flex items-center justify-between gap-4">
                 <div>
                   <p className="text-xs sm:text-sm font-bold text-surface-100 flex items-center gap-1.5">
-                    <span>🖨️</span> <span>Auto-Print Receipt on Checkout</span>
+                    <span>Auto-Print Receipt on Checkout</span>
                   </p>
                   <p className="text-[11px] text-surface-400 mt-0.5">
                     Automatically launch system print dialog immediately upon completing payment in POS
@@ -692,19 +748,19 @@ export function SettingsPage() {
           </div>
 
           {/* Live Thermal Receipt Preview Simulation (Right, 1 col) */}
-          <div className="bg-surface-900/90 border border-surface-750 rounded-2xl p-4 sm:p-5 shadow-xs space-y-3">
+          <div className="bg-surface-900/80 border border-surface-800/40 rounded-2xl p-4 sm:p-5 shadow-xs space-y-3">
             <div className="flex items-center justify-between border-b border-surface-800 pb-2">
               <h3 className="text-xs font-bold text-surface-200 uppercase tracking-wider flex items-center gap-1.5">
-                <span>👁️</span> <span>Live Receipt Preview</span>
+                <span>Live Receipt Preview</span>
               </h3>
-              <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-surface-800 text-surface-300 font-bold border border-surface-700">
+              <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-surface-800 text-surface-300 font-bold border border-surface-800/70">
                 {settings.printer_width || '58mm'}
               </span>
             </div>
 
             {/* Simulated Receipt Paper */}
             <div
-              className={`mx-auto bg-white text-black p-4 rounded-lg font-mono text-[11px] shadow-2xl space-y-2 border-t-8 border-surface-700 transition-all ${
+              className={`mx-auto bg-white text-black p-4 rounded-lg font-mono text-[11px] shadow-2xl space-y-2 border-t-8 border-surface-800/70 transition-all ${
                 settings.printer_width === '80mm' ? 'w-full max-w-[280px]' : 'w-full max-w-[230px]'
               }`}
             >
@@ -786,7 +842,9 @@ export function SettingsPage() {
               onClick={() => window.print()}
               className="w-full py-2.5 rounded-xl bg-primary-600 hover:bg-primary-500 text-white text-xs font-bold transition-all shadow-xs flex items-center justify-center gap-1.5 cursor-pointer active:scale-98"
             >
-              <span>🖨️</span>
+              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z" />
+              </svg>
               <span>Print Test Receipt</span>
             </button>
           </div>
@@ -890,10 +948,10 @@ export function SettingsPage() {
           {/* Left Column: Cashier Staff + Loss Prevention Safeguards */}
           <div className="space-y-4">
             {/* Cashier Staff Management */}
-            <section className="bg-surface-900/90 border border-surface-750 rounded-2xl divide-y divide-surface-800/80 shadow-xs">
-              <div className="p-4 sm:p-5 bg-surface-850/50 rounded-t-2xl">
+            <section className="bg-surface-900/80 border border-surface-800/40 rounded-2xl divide-y divide-surface-800/40 shadow-xs">
+              <div className="p-4 sm:p-5 bg-surface-850/30 rounded-t-2xl">
                 <h3 className="text-sm font-bold text-surface-100 flex items-center gap-2">
-                  <span>👤</span> <span>Cashier Staff & Shift Management</span>
+                  <span>Cashier Staff & Shift Management</span>
                 </h3>
                 <p className="text-[11px] text-surface-400 mt-0.5">
                   Authorized cashier profiles for shift balancing, receipt attribution, and sales tracking
@@ -901,32 +959,79 @@ export function SettingsPage() {
               </div>
 
               <div className="p-4 sm:p-5 space-y-4">
-                {/* Add Cashier Form */}
-                <div className="space-y-1.5">
-                  <label className="text-xs font-bold text-surface-200">Add Cashier Profile:</label>
-                  <div className="flex gap-2">
+                {/* StoreHub Add Staff Form */}
+                <div className="space-y-2 p-3 rounded-xl bg-surface-950/60 border border-surface-800">
+                  <label className="text-xs font-bold text-surface-200 block">Register Staff Account & 4-Digit PIN:</label>
+                  <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
                     <input
                       type="text"
                       value={newCashierName}
                       onChange={e => setNewCashierName(e.target.value)}
-                      onKeyDown={e => {
-                        if (e.key === 'Enter') {
-                          e.preventDefault();
-                          handleAddCashier();
-                        }
-                      }}
-                      placeholder="Cashier name (e.g., Maria, Pedro)"
-                      className="flex-1 form-input text-xs sm:text-sm"
+                      placeholder="Staff Name (e.g. Maria, Pedro)"
+                      className="sm:col-span-2 form-input text-xs"
                     />
-                    <button
-                      type="button"
-                      onClick={handleAddCashier}
-                      disabled={!newCashierName.trim()}
-                      className="px-4 py-2 rounded-xl bg-primary-600 hover:bg-primary-500 disabled:opacity-40 text-white text-xs font-bold transition-all shadow-xs cursor-pointer flex items-center gap-1 active:scale-95 shrink-0"
+                    <select
+                      value={newCashierRole}
+                      onChange={e => setNewCashierRole(e.target.value as StaffRole)}
+                      className="form-input text-xs cursor-pointer font-bold"
                     >
-                      <span>+</span>
-                      <span>Add Cashier</span>
-                    </button>
+                      <option value="cashier">Cashier</option>
+                      <option value="manager">Manager</option>
+                      <option value="owner">Owner</option>
+                    </select>
+                    <input
+                      type="password"
+                      maxLength={6}
+                      value={newCashierPin}
+                      onChange={e => setNewCashierPin(e.target.value)}
+                      placeholder="4-Digit PIN"
+                      className="form-input text-xs font-mono text-center font-bold"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleAddCashier}
+                    disabled={!newCashierName.trim()}
+                    className="w-full py-2 rounded-xl bg-primary-600 hover:bg-primary-500 disabled:opacity-40 text-white text-xs font-bold transition-all shadow-xs cursor-pointer flex items-center justify-center gap-1"
+                  >
+                    <span>+</span>
+                    <span>Add Staff Member to Terminal</span>
+                  </button>
+                </div>
+
+                {/* StoreHub Staff Directory Table */}
+                <div className="space-y-1.5">
+                  <p className="text-[11px] font-bold text-surface-400 uppercase tracking-wider">
+                    Staff Directory & PIN Roster ({staffList.length}):
+                  </p>
+                  <div className="rounded-xl border border-surface-800 overflow-hidden divide-y divide-surface-800 text-xs">
+                    {staffList.map((st) => (
+                      <div key={st.id} className="p-2.5 flex items-center justify-between bg-surface-900/60 hover:bg-surface-800/40 transition-colors">
+                        <div className="flex items-center gap-2">
+                          <span className={`w-5 h-5 rounded-md flex items-center justify-center text-[10px] ${
+                            st.role === 'owner' ? 'bg-amber-500/20 text-amber-300' :
+                            st.role === 'manager' ? 'bg-purple-500/20 text-purple-300' :
+                            'bg-sky-500/20 text-sky-300'
+                          }`}>
+                            <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
+                            </svg>
+                          </span>
+                          <div>
+                            <p className="font-bold text-surface-100">{st.name}</p>
+                            <p className="text-[10px] text-surface-400 uppercase font-mono">{st.role}</p>
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-3">
+                          <span className="font-mono text-xs font-bold text-surface-300 bg-surface-950 px-2 py-0.5 rounded border border-surface-800" title="4-Digit PIN">
+                            PIN: ••••
+                          </span>
+                          <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/30">
+                            Active
+                          </span>
+                        </div>
+                      </div>
+                    ))}
                   </div>
                 </div>
 
@@ -940,7 +1045,7 @@ export function SettingsPage() {
                       <span className="text-[10px] text-primary-400 font-semibold animate-pulse">Saving...</span>
                     )}
                     {savedKey === 'cashier_list' && (
-                      <span className="text-[10px] text-emerald-400 font-semibold animate-fade-in">✓ Saved</span>
+                      <span className="text-[10px] text-emerald-400 font-semibold animate-fade-in">Saved</span>
                     )}
                   </div>
 
@@ -948,9 +1053,8 @@ export function SettingsPage() {
                     {cashierChips.map((name: string, idx: number) => (
                       <div
                         key={idx}
-                        className="group px-3 py-1.5 rounded-xl bg-surface-800 border border-surface-700/80 hover:border-surface-600 text-surface-200 text-xs font-semibold flex items-center gap-2 shadow-xs transition-all"
+                        className="group px-3 py-1.5 rounded-xl bg-surface-800/90 hover:bg-surface-750 text-surface-200 text-xs font-semibold flex items-center gap-2 shadow-xs transition-all"
                       >
-                        <span className="text-sm">👤</span>
                         <span>{name}</span>
                         <button
                           type="button"
@@ -958,7 +1062,7 @@ export function SettingsPage() {
                           className="w-4 h-4 rounded-full bg-surface-700 hover:bg-rose-500/80 text-surface-400 hover:text-white flex items-center justify-center text-[10px] cursor-pointer transition-colors"
                           title={`Remove ${name}`}
                         >
-                          ✕
+                          <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" /></svg>
                         </button>
                       </div>
                     ))}
@@ -968,19 +1072,19 @@ export function SettingsPage() {
                   </div>
                 </div>
 
-                <div className="bg-surface-950/60 rounded-xl p-3 border border-surface-800/80">
+                <div className="bg-surface-950/40 rounded-xl p-3 border border-surface-800/30">
                   <p className="text-[11px] text-surface-400 leading-relaxed">
-                    💡 These names appear in the <strong>👤 Cashier Selector</strong> on the POS register header. Every completed sale attributes to the active cashier for shift reconciliation.
+                    These names appear in the <strong>Cashier Selector</strong> on the POS register header. Every completed sale attributes to the active cashier for shift reconciliation.
                   </p>
                 </div>
               </div>
             </section>
 
             {/* Store Safeguards & Loss Prevention */}
-            <section className="bg-surface-900/90 border border-surface-750 rounded-2xl divide-y divide-surface-800/80 shadow-xs">
-              <div className="p-4 sm:p-5 bg-surface-850/50 rounded-t-2xl">
+            <section className="bg-surface-900/80 border border-surface-800/40 rounded-2xl divide-y divide-surface-800/40 shadow-xs">
+              <div className="p-4 sm:p-5 bg-surface-850/30 rounded-t-2xl">
                 <h3 className="text-sm font-bold text-surface-100 flex items-center gap-2">
-                  <span>🛡️</span> <span>Store Safeguards & Loss Prevention</span>
+                  <span>Store Safeguards & Loss Prevention</span>
                 </h3>
                 <p className="text-[11px] text-surface-400 mt-0.5">
                   Operational policies to protect drawer cash and prevent unauthorized inventory selling
@@ -991,7 +1095,7 @@ export function SettingsPage() {
               <div className="p-4 sm:p-5 flex items-center justify-between gap-3">
                 <div className="min-w-0">
                   <p className="text-xs sm:text-sm font-bold text-surface-100 flex items-center gap-1.5">
-                    <span>🙈</span> <span>Blind Cash Count at Daily Closing</span>
+                    <span>Blind Cash Count at Daily Closing</span>
                   </p>
                   <p className="text-[11px] text-surface-400 mt-0.5">
                     Hides expected drawer cash from cashier until the physical cash count is submitted
@@ -1016,7 +1120,7 @@ export function SettingsPage() {
               <div className="p-4 sm:p-5 flex items-center justify-between gap-3">
                 <div className="min-w-0">
                   <p className="text-xs sm:text-sm font-bold text-surface-100 flex items-center gap-1.5">
-                    <span>🔒</span> <span>Restrict Cost & Margin Visibility</span>
+                    <span>Restrict Cost & Margin Visibility</span>
                   </p>
                   <p className="text-[11px] text-surface-400 mt-0.5">
                     Only authorized Administrator PIN can view product cost prices and gross margins
@@ -1041,7 +1145,7 @@ export function SettingsPage() {
               <div className="p-4 sm:p-5 flex items-center justify-between gap-3">
                 <div className="min-w-0">
                   <p className="text-xs sm:text-sm font-bold text-surface-100 flex items-center gap-1.5">
-                    <span>📦</span> <span>Allow Selling When Out of Stock</span>
+                    <span>Allow Selling When Out of Stock</span>
                   </p>
                   <p className="text-[11px] text-surface-400 mt-0.5">
                     When disabled, the POS blocks cashier from ringing up items with zero or negative inventory
@@ -1070,7 +1174,7 @@ export function SettingsPage() {
               <div className="p-4 sm:p-5 flex items-center justify-between gap-3">
                 <div className="min-w-0">
                   <p className="text-xs sm:text-sm font-bold text-surface-100 flex items-center gap-1.5">
-                    <span>🔊</span> <span>Audible POS Feedback & Chimes</span>
+                    <span>Audible POS Feedback & Chimes</span>
                   </p>
                   <p className="text-[11px] text-surface-400 mt-0.5">
                     Audio feedback upon barcode scanning and cash register drawer checkout confirmation
@@ -1099,18 +1203,18 @@ export function SettingsPage() {
 
           {/* Right Column: Manager / Admin PIN Authorization */}
           <div className="space-y-4">
-            <section className="bg-surface-900/90 border border-surface-750 rounded-2xl p-4 sm:p-5 shadow-xs space-y-3.5">
+            <section className="bg-surface-900/80 border border-surface-800/40 rounded-2xl p-4 sm:p-5 shadow-xs space-y-3.5">
               <div className="border-b border-surface-800 pb-3 flex items-center justify-between">
                 <div>
                   <h3 className="text-sm font-bold text-surface-100 flex items-center gap-2">
-                    <span>🔐</span> <span>Manager & Admin PIN Authorization</span>
+                    <span>Manager & Admin PIN Authorization</span>
                   </h3>
                   <p className="text-[11px] text-surface-400 mt-0.5">
                     Required to unlock Administrator Mode, void receipts, and perform disaster restore
                   </p>
                 </div>
                 <div className="flex items-center gap-2">
-                  <span className="font-mono text-surface-100 text-sm font-bold tracking-widest bg-surface-950 px-2 py-1 rounded-lg border border-surface-700">
+                  <span className="font-mono text-surface-100 text-sm font-bold tracking-widest bg-surface-950/80 px-2.5 py-1 rounded-lg">
                     {showPin ? managerPin : '●'.repeat(managerPin.length)}
                   </span>
                   <button
@@ -1131,7 +1235,6 @@ export function SettingsPage() {
                     onClick={() => setShowNumpad(v => !v)}
                     className="text-xs font-semibold text-primary-400 hover:text-primary-300 cursor-pointer flex items-center gap-1"
                   >
-                    <span>🔢</span>
                     <span>{showNumpad ? 'Hide Numpad' : 'Touch Numpad'}</span>
                   </button>
                 </div>
@@ -1141,8 +1244,8 @@ export function SettingsPage() {
                     onClick={() => { setActivePinField('new'); setShowNumpad(true); }}
                     className={`p-2.5 rounded-xl border cursor-pointer transition-all ${
                       activePinField === 'new' && showNumpad
-                        ? 'border-primary-500 bg-primary-500/10'
-                        : 'border-surface-700 bg-surface-950'
+                        ? 'bg-primary-500/15 ring-1 ring-primary-500'
+                        : 'bg-surface-950/70 border border-surface-800/40'
                     }`}
                   >
                     <label className="text-[10px] text-surface-400 font-bold block mb-1">New PIN:</label>
@@ -1162,8 +1265,8 @@ export function SettingsPage() {
                     onClick={() => { setActivePinField('confirm'); setShowNumpad(true); }}
                     className={`p-2.5 rounded-xl border cursor-pointer transition-all ${
                       activePinField === 'confirm' && showNumpad
-                        ? 'border-primary-500 bg-primary-500/10'
-                        : 'border-surface-700 bg-surface-950'
+                        ? 'bg-primary-500/15 ring-1 ring-primary-500'
+                        : 'bg-surface-950/70 border border-surface-800/40'
                     }`}
                   >
                     <label className="text-[10px] text-surface-400 font-bold block mb-1">Confirm PIN:</label>
@@ -1182,12 +1285,12 @@ export function SettingsPage() {
 
                 {/* Touchscreen Numpad */}
                 {showNumpad && (
-                  <div className="p-3 bg-surface-950/80 rounded-2xl border border-surface-800 space-y-2 animate-fade-in">
+                  <div className="p-3 bg-surface-950/60 rounded-2xl border border-surface-800/40 space-y-2 animate-fade-in">
                     <p className="text-[10px] font-bold text-center text-surface-400">
                       Active Field: <span className="text-primary-400 font-extrabold">{activePinField === 'new' ? 'New PIN' : 'Confirm PIN'}</span>
                     </p>
                     <div className="grid grid-cols-3 gap-1.5 max-w-[240px] mx-auto">
-                      {['1','2','3','4','5','6','7','8','9','C','0','⌫'].map(btn => (
+                      {['1','2','3','4','5','6','7','8','9','C','0','backspace'].map(btn => (
                         <button
                           key={btn}
                           type="button"
@@ -1195,7 +1298,7 @@ export function SettingsPage() {
                             const setTarget = activePinField === 'new' ? setNewManagerPin : setConfirmPin;
                             if (btn === 'C') {
                               setTarget('');
-                            } else if (btn === '⌫') {
+                            } else if (btn === 'backspace') {
                               setTarget(prev => prev.slice(0, -1));
                             } else {
                               setTarget(prev => (prev.length < 8 ? prev + btn : prev));
@@ -1203,10 +1306,10 @@ export function SettingsPage() {
                           }}
                           className={`h-11 rounded-xl font-bold text-sm transition-all cursor-pointer shadow-xs active:scale-95 ${
                             btn === 'C'
-                              ? 'bg-surface-800 hover:bg-rose-500/20 text-rose-400 border border-surface-700'
-                              : btn === '⌫'
-                              ? 'bg-surface-800 hover:bg-surface-700 text-surface-200 border border-surface-700'
-                              : 'bg-surface-800 hover:bg-surface-700 text-surface-100 border border-surface-700 text-base'
+                              ? 'bg-surface-850 hover:bg-rose-500/20 text-rose-400'
+                              : btn === 'backspace'
+                              ? 'bg-surface-850 hover:bg-surface-750 text-surface-200'
+                              : 'bg-surface-850 hover:bg-surface-750 text-surface-100 text-base font-mono'
                           }`}
                         >
                           {btn}
@@ -1228,7 +1331,7 @@ export function SettingsPage() {
                   disabled={!newManagerPin || !confirmPin}
                   className="w-full py-2.5 rounded-xl bg-primary-600 hover:bg-primary-500 disabled:opacity-40 text-white text-xs font-bold transition-all shadow-sm cursor-pointer active:scale-98"
                 >
-                  🔐 Save New Manager PIN
+                  Save New Manager PIN
                 </button>
                 <p className="text-[10px] text-surface-500 text-center">
                   Default PIN is <strong>1234</strong>. Stored securely and hashed in browser storage.
@@ -1237,9 +1340,9 @@ export function SettingsPage() {
             </section>
 
             {/* RBAC Summary Card */}
-            <div className="bg-surface-900/90 border border-surface-750 rounded-2xl p-4 sm:p-5 shadow-xs space-y-2">
+            <div className="bg-surface-900/80 border border-surface-800/40 rounded-2xl p-4 sm:p-5 shadow-xs space-y-2">
               <h4 className="text-xs font-bold text-surface-200 flex items-center gap-1.5">
-                <span>🛡️</span> <span>Role-Based Access Control Summary</span>
+                <span>Role-Based Access Control Summary</span>
               </h4>
               <p className="text-[11px] text-surface-400 leading-relaxed">
                 When locked in <strong>Cashier Mode</strong>, the terminal restricts access to product cost margins, financial P&L reports, supplier lists, and settings. Only active cashier shift punch-in, order checkout, and receipt printing are permitted.
@@ -1255,10 +1358,10 @@ export function SettingsPage() {
       {activeTab === 'backup' && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start animate-fade-in">
           {/* Backup & Disaster Recovery */}
-          <section className="bg-surface-900/90 border border-surface-750 rounded-2xl divide-y divide-surface-800/80 shadow-xs">
-            <div className="p-4 sm:p-5 bg-surface-850/50 rounded-t-2xl">
+          <section className="bg-surface-900/80 border border-surface-800/40 rounded-2xl divide-y divide-surface-800/40 shadow-xs">
+            <div className="p-4 sm:p-5 bg-surface-850/30 rounded-t-2xl">
               <h3 className="text-sm font-bold text-surface-100 flex items-center gap-2">
-                <span>💾</span> <span>Database Archive & Disaster Recovery</span>
+                <span>Database Archive & Disaster Recovery</span>
               </h3>
               <p className="text-[11px] text-surface-400 mt-0.5">
                 Generate and download an encrypted complete archive of products, sales records, receivables, and system settings
@@ -1286,7 +1389,9 @@ export function SettingsPage() {
                     </>
                   ) : (
                     <>
-                      <span>💾</span>
+                      <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+                      </svg>
                       <span>Download Backup Archive (.posbackup)</span>
                     </>
                   )}
@@ -1295,9 +1400,11 @@ export function SettingsPage() {
                 <button
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
-                  className="py-3 px-4 rounded-xl bg-surface-800 hover:bg-surface-750 text-surface-200 border border-surface-700 text-xs font-bold transition-colors cursor-pointer flex items-center justify-center gap-2 active:scale-95"
+                  className="py-3 px-4 rounded-xl bg-surface-800 hover:bg-surface-750 text-surface-200 border border-surface-800/80 text-xs font-bold transition-colors cursor-pointer flex items-center justify-center gap-2 active:scale-95"
                 >
-                  <span>📥</span>
+                  <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
+                  </svg>
                   <span>Restore from Backup</span>
                 </button>
                 <input
@@ -1311,7 +1418,7 @@ export function SettingsPage() {
 
               <div className="bg-surface-950/60 rounded-xl p-3 border border-surface-800/80 space-y-1 text-[11px] text-surface-400">
                 <p className="flex items-center gap-1 font-bold text-surface-200">
-                  <span>💡</span> <span>Disaster Recovery Best Practice</span>
+                  <span>Disaster Recovery Best Practice</span>
                 </p>
                 <p className="leading-relaxed">
                   Export backups weekly or before updating your hardware. If migrating to a new computer or laptop, simply upload your <strong>.posbackup</strong> archive to restore all sales history, customer credit accounts, inventory levels, and system settings instantly without data loss.
@@ -1323,10 +1430,10 @@ export function SettingsPage() {
           {/* Device & Maintenance */}
           <div className="space-y-4">
             {/* Terminal Identification */}
-            <section className="bg-surface-900/90 border border-surface-750 rounded-2xl divide-y divide-surface-800/80 shadow-xs">
-              <div className="p-4 sm:p-5 bg-surface-850/50 rounded-t-2xl">
+            <section className="bg-surface-900/80 border border-surface-800/40 rounded-2xl divide-y divide-surface-800/40 shadow-xs">
+              <div className="p-4 sm:p-5 bg-surface-850/30 rounded-t-2xl">
                 <h3 className="text-sm font-bold text-surface-100 flex items-center gap-2">
-                  <span>💻</span> <span>Terminal Identification & Register ID</span>
+                  <span>Terminal Identification & Register ID</span>
                 </h3>
                 <p className="text-[11px] text-surface-400 mt-0.5">
                   Used to track offline sync events and audit trails across multi-counter deployments
@@ -1357,19 +1464,19 @@ export function SettingsPage() {
                     Save
                   </button>
                   {deviceIdSaved && (
-                    <span className="text-emerald-400 text-xs font-bold animate-fade-in">✓ Saved</span>
+                    <span className="text-emerald-400 text-xs font-bold animate-fade-in">Saved</span>
                   )}
                 </div>
               </div>
             </section>
 
             {/* System Diagnostics & Cache Flush */}
-            <section className="bg-surface-900/90 border border-surface-750 rounded-2xl p-4 sm:p-5 shadow-xs space-y-3.5">
+            <section className="bg-surface-900/80 border border-surface-800/40 rounded-2xl p-4 sm:p-5 shadow-xs space-y-3.5">
               <div className="flex items-center justify-between border-b border-surface-800 pb-2">
                 <h3 className="text-sm font-bold text-surface-100 flex items-center gap-2">
-                  <span>ℹ️</span> <span>System Diagnostics & Version Info</span>
+                  <span>System Diagnostics & Version Info</span>
                 </h3>
-                <span className="text-[10px] px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400 font-black border border-emerald-500/30">
+                <span className="text-[10px] px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400 font-bold border border-emerald-500/30">
                   Enterprise Ready
                 </span>
               </div>
@@ -1423,9 +1530,12 @@ export function SettingsPage() {
                       window.location.reload();
                     }
                   }}
-                  className="px-3.5 py-2 rounded-xl bg-primary-600 hover:bg-primary-500 text-white text-xs font-bold transition-all shadow-xs cursor-pointer active:scale-95 shrink-0"
+                  className="px-3.5 py-2 rounded-xl bg-primary-600 hover:bg-primary-500 text-white text-xs font-bold transition-all shadow-xs cursor-pointer active:scale-95 shrink-0 inline-flex items-center gap-1.5"
                 >
-                  🔄 Update & Reload
+                  <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+                  </svg>
+                  <span>Update & Reload</span>
                 </button>
               </div>
             </section>
@@ -1436,16 +1546,20 @@ export function SettingsPage() {
       {/* Restore Confirmation Modal with Manager PIN */}
       {showRestoreModal && pendingRestoreFile && (
         <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 animate-fade-in">
-          <div className="bg-surface-900 border border-surface-700 rounded-3xl max-w-md w-full p-5 sm:p-6 shadow-2xl space-y-4 animate-scale-up">
+          <div className="bg-surface-900 border border-surface-800/70 rounded-3xl max-w-md w-full p-5 sm:p-6 shadow-2xl space-y-4 animate-scale-up">
             <div className="flex items-center gap-2.5 text-amber-400">
-              <span className="text-2xl">⚠️</span>
+              <div className="w-9 h-9 rounded-xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-center shrink-0">
+                <svg className="w-5 h-5 text-amber-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
+                </svg>
+              </div>
               <div>
                 <h3 className="text-base font-bold text-surface-100">Confirm System Restore</h3>
                 <p className="text-[11px] text-surface-400">Existing records will be overwritten and replaced by backup data</p>
               </div>
             </div>
 
-            <div className="p-3 rounded-2xl bg-surface-950 border border-surface-800 space-y-1 text-xs">
+            <div className="p-3 rounded-2xl bg-surface-950/60 border border-surface-800/40 space-y-1 text-xs">
               <p className="text-surface-400">Selected backup file:</p>
               <p className="font-bold text-surface-200 font-mono truncate">{pendingRestoreFile.name}</p>
               <p className="text-[10px] text-surface-500">{(pendingRestoreFile.size / 1024).toFixed(1)} KB</p>
@@ -1463,10 +1577,10 @@ export function SettingsPage() {
                 value={restorePinInput}
                 onChange={e => setRestorePinInput(e.target.value)}
                 placeholder="4-digit PIN"
-                className="w-full px-3 py-2.5 rounded-xl bg-surface-950 border border-surface-700 text-surface-100 text-center font-mono text-xl font-bold tracking-widest focus:border-primary-500 focus:outline-none"
+                className="w-full px-3 py-2.5 rounded-xl bg-surface-950 border border-surface-800/80 text-surface-100 text-center font-mono text-xl font-bold tracking-widest focus:border-primary-500 focus:outline-none"
               />
               {restorePinError && (
-                <p className="text-xs text-rose-400 font-semibold mt-1">⚠️ {restorePinError}</p>
+                <p className="text-xs text-rose-400 font-semibold mt-1">{restorePinError}</p>
               )}
             </div>
 
@@ -1480,7 +1594,7 @@ export function SettingsPage() {
                   setRestorePinError('');
                 }}
                 disabled={restoreLoading}
-                className="flex-1 py-2.5 rounded-xl bg-surface-800 hover:bg-surface-700 text-surface-300 text-xs font-bold cursor-pointer border border-surface-700 transition-colors"
+                className="flex-1 py-2.5 rounded-xl bg-surface-800 hover:bg-surface-700 text-surface-300 text-xs font-bold cursor-pointer border border-surface-800/70 transition-colors"
               >
                 Cancel
               </button>
@@ -1496,7 +1610,7 @@ export function SettingsPage() {
                     <span>Restoring System...</span>
                   </>
                 ) : (
-                  <span>✓ Restore Database Now</span>
+                  <span>Restore Database Now</span>
                 )}
               </button>
             </div>
@@ -1569,7 +1683,7 @@ function SettingRow({
           </button>
         )}
         {saved === settingKey && (
-          <span className="text-emerald-400 text-xs font-bold animate-fade-in">✓</span>
+          <svg className="w-3.5 h-3.5 text-emerald-400 animate-fade-in" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M5 13l4 4L19 7" /></svg>
         )}
       </div>
     </div>

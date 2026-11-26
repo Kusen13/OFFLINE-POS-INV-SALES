@@ -13,16 +13,19 @@ import { addPendingMutation, removeMutationByTempId } from '../../db/mutationRep
 import { getDebtPaymentsTotalForDate } from '../../db/customerRepository';
 import type { DailyClosing, DailyClosingItem } from '../../types/closing';
 import type { Expense } from '../../types/inventory';
-import { getCategoryIcon, type BusinessType, type BusinessDepartment } from '../../types/product';
+import type { BusinessType, BusinessDepartment } from '../../types/product';
 import { getAllBusinessDepartments } from '../../utils/businessStorage';
 import { useSyncStore } from '../../features/sync/syncStore';
 import { useAuthStore } from '../../features/security/authStore';
 import { type RicePackagingFilter, RICE_PACKAGING_OPTIONS, matchRicePackaging } from '../../utils/ricePackaging';
+import { BusinessFilterRibbon } from '../../components/common/BusinessFilterRibbon';
+import { StaffShiftAuditTab } from '../../components/closing/StaffShiftAuditTab';
 
 function safeQty(val: number | string | undefined | null, isWeight = false): string {
   const n = parseFloat(String(val ?? 0)) || 0;
   if (isWeight) {
-    return n.toFixed(3);
+    const has3Decimals = Math.abs(Math.round(n * 100) / 100 - n) > 0.0001;
+    return has3Decimals ? n.toFixed(3) : n.toFixed(2);
   }
   return Number.isInteger(n) ? String(n) : String(Math.round(n * 100) / 100);
 }
@@ -37,20 +40,42 @@ export function DailyClosingPage() {
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [closing, setClosing] = useState<DailyClosing | null>(null);
+
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(25);
   const [priceEditId, setPriceEditId] = useState<number | null>(null);
   const [priceEditVal, setPriceEditVal] = useState('');
   const [isCashDrawerOpen, setIsCashDrawerOpen] = useState(false);
   const [showOpeningCashPrompt, setShowOpeningCashPrompt] = useState(false);
+  const [operationalView, setOperationalView] = useState<'inventory' | 'shifts'>('inventory');
   const [isDirty, setIsDirty] = useState(false);
   const isDirtyRef = useRef(false);
   isDirtyRef.current = isDirty;
   const [lastSavedTime, setLastSavedTime] = useState<string | null>(null);
   const [categoryFilter, setCategoryFilter] = useState<number | null>(null);
   const [ricePackagingFilter, setRicePackagingFilter] = useState<RicePackagingFilter>('all');
+  const [searchQuery, setSearchQuery] = useState('');
   const [departments, setDepartments] = useState<BusinessDepartment[]>(() => getAllBusinessDepartments());
   const [selectedDept, setSelectedDept] = useState<BusinessType>('barbeque');
+
+  const riceClosingTotals = useMemo(() => {
+    if (!closing || selectedDept !== 'rice') return { totalKg: 0, totalCavanes: 0 };
+    let totalKg = 0;
+    for (const item of closing.items) {
+      const name = (item.product_name || '').toLowerCase();
+      const unit = (item.unit || '').toLowerCase();
+      let mult = 1.0;
+      if (name.includes('50kg') || name.includes('50 kg')) mult = 50.0;
+      else if (name.includes('25kg') || name.includes('25 kg') || name.includes('sako') || unit === 'sako') mult = 25.0;
+      else if (name.includes('10kg') || name.includes('10 kg')) mult = 10.0;
+      else if (name.includes('5kg') || name.includes('5 kg')) mult = 5.0;
+      totalKg += (Number(item.unsold_qty) || 0) * mult;
+    }
+    return {
+      totalKg: Math.round(totalKg * 100) / 100,
+      totalCavanes: Math.round((totalKg / 25) * 10) / 10,
+    };
+  }, [closing, selectedDept]);
 
   useEffect(() => {
     const handleDeptUpdated = () => setDepartments(getAllBusinessDepartments());
@@ -85,9 +110,17 @@ export function DailyClosingPage() {
   const [savingExpense, setSavingExpense] = useState(false);
 
   // Auth & Blind Count State
-  const { isOwner, blindCountEnabled, hideCostFromCashier } = useAuthStore();
+  const { isOwner, isCashier, blindCountEnabled, hideCostFromCashier } = useAuthStore();
   const [hasRevealedBlindCount, setHasRevealedBlindCount] = useState(false);
-  const isBlindActive = !isOwner && blindCountEnabled && !hasRevealedBlindCount;
+  // Default blind count active until cashier inputs physical count or reveals
+  const isBlindActive = (!isOwner || blindCountEnabled) && !hasRevealedBlindCount && (closing?.actual_cash_on_hand ?? 0) === 0;
+
+  // Discrepancy Audit & Finalization Modal State
+  const [isFinalizeModalOpen, setIsFinalizeModalOpen] = useState(false);
+  const [finalizeReason, setFinalizeReason] = useState('CHANGE_ERROR');
+  const [finalizeNote, setFinalizeNote] = useState('');
+  const [finalizeAuditor, setFinalizeAuditor] = useState('');
+  const [isCountVerified, setIsCountVerified] = useState(false);
 
   const [denominations, setDenominations] = useState({
     d1000: 0,
@@ -173,7 +206,7 @@ export function DailyClosingPage() {
     });
     setHasRevealedBlindCount(true);
     setIsDenominationModalOpen(false);
-    setSuccessMsg(`✓ Matagumpay na nailapat ang bilang sa kaha: ${formatCurrency(cleanTotal)}`);
+    setSuccessMsg(`Successfully applied cash count: ${formatCurrency(cleanTotal)}`);
     setTimeout(() => setSuccessMsg(null), 3500);
   };
 
@@ -237,7 +270,7 @@ export function DailyClosingPage() {
     activeCatName.includes('bread');
   const isBbqCategory = isPreparedFoodCategory;
 
-  // Items filtered strictly by Department, direct category selection, and Bigasan packaging filter
+  // Items filtered strictly by Department, direct category selection, Bigasan packaging, and search query
   const filteredItems = useMemo(() => {
     if (!closing || !closing.items) return [];
     return closing.items.filter(it => {
@@ -252,9 +285,15 @@ export function DailyClosingPage() {
           return false;
         }
       }
+      if (searchQuery.trim()) {
+        const q = searchQuery.toLowerCase();
+        const matchesName = it.product_name.toLowerCase().includes(q);
+        const matchesSku = it.sku ? it.sku.toLowerCase().includes(q) : false;
+        if (!matchesName && !matchesSku) return false;
+      }
       return true;
     });
-  }, [closing, selectedDept, categoryFilter, ricePackagingFilter]);
+  }, [closing, selectedDept, categoryFilter, ricePackagingFilter, searchQuery]);
 
   const isWeightCategory = !isBbqCategory && (
     selectedDept === 'vegetables' ||
@@ -769,11 +808,11 @@ export function DailyClosingPage() {
   const handleSaveDrawerExpense = async () => {
     const amt = parseFloat(expenseForm.amount);
     if (isNaN(amt) || amt <= 0) {
-      alert('Mangyaring maglagay ng wastong halaga para sa gastos.');
+      alert('Please enter a valid expense amount.');
       return;
     }
     if (!expenseForm.description.trim()) {
-      alert('Mangyaring ilagay ang detalye o deskripsyon ng gastos.');
+      alert('Please enter expense description or details.');
       return;
     }
 
@@ -863,7 +902,7 @@ export function DailyClosingPage() {
       setExpenseForm({ category: 'Supplies', description: '', amount: '', isDrawer: true });
     } catch (err) {
       console.error('Save expense error:', err);
-      alert('May problema sa pag-save ng gastos: ' + (err instanceof Error ? err.message : String(err)));
+      alert('Error saving expense: ' + (err instanceof Error ? err.message : String(err)));
     } finally {
       setSavingExpense(false);
     }
@@ -871,7 +910,7 @@ export function DailyClosingPage() {
 
   const handleDeleteDrawerExpense = async (exp: Expense) => {
     const descDisplay = exp.description.replace('[Petty Cash]', '').trim();
-    if (!window.confirm(`Sigurado ka bang nais mong tanggalin ang gastos na "${descDisplay}" (${formatCurrency(exp.amount)})?`)) {
+    if (!window.confirm(`Are you sure you want to delete the expense "${descDisplay}" (${formatCurrency(exp.amount)})?`)) {
       return;
     }
 
@@ -920,7 +959,7 @@ export function DailyClosingPage() {
       useSyncStore.getState().refreshCounts();
     } catch (err) {
       console.error('Delete expense error:', err);
-      alert('Hindi ma-delete ang gastos: ' + (err instanceof Error ? err.message : String(err)));
+      alert('Failed to delete expense: ' + (err instanceof Error ? err.message : String(err)));
     }
   };
 
@@ -933,7 +972,7 @@ export function DailyClosingPage() {
     if (!closing) return;
     // Use parseFloat for by-weight items, parseInt for piece-based items
     const item = closing.items.find(i => i.product_id === productId);
-    const isWeight = item?.sell_by_weight ?? false;
+    const isWeight = (item?.sell_by_weight || item?.unit === 'kg' || item?.unit === 'g' || item?.product_name?.toLowerCase().includes('per kilo')) ?? false;
     const val = typeof rawVal === 'number'
       ? rawVal
       : rawVal === ''
@@ -1036,7 +1075,7 @@ export function DailyClosingPage() {
       setIsDirty(false);
       const timeStr = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
       setLastSavedTime(timeStr);
-      setSuccessMsg(`💾 Saved draft closing for ${selectedDate}! Local database updated.`);
+      setSuccessMsg(`Saved draft closing for ${selectedDate}! Local database updated.`);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Failed to save draft');
     } finally {
@@ -1044,18 +1083,42 @@ export function DailyClosingPage() {
     }
   };
 
-  // Finalize closing & carry over unsold stock to current stock
-  const handleFinalize = async () => {
+  // Open finalization modal with validation
+  const handleFinalize = () => {
+    if (!closing) return;
+    const actual = closing.actual_cash_on_hand ?? 0;
+    const expected = closing.expected_cash_on_hand ?? 0;
+
+    if (actual === 0 && expected > 0) {
+      alert('Physical drawer cash is ₱0.00. Please enter your counted cash in Step 4 before finalizing.');
+      setIsCashDrawerOpen(true);
+      return;
+    }
+
+    if (!finalizeAuditor) {
+      const activeUser = localStorage.getItem('pos_active_user') || (isOwner ? 'Administrator' : 'Cashier');
+      setFinalizeAuditor(activeUser);
+    }
+    setIsCountVerified(false);
+    setIsFinalizeModalOpen(true);
+  };
+
+  // Execute finalized closing & carry over unsold stock
+  const handleConfirmFinalize = async () => {
     if (!closing) return;
     setSaving(true);
     setErrorMsg(null);
     setSuccessMsg(null);
 
     try {
+      const discrepancy = closing.cash_discrepancy ?? 0;
       const finalized: DailyClosing = {
         ...closing,
         status: 'FINALIZED',
         finalized_at: new Date().toISOString(),
+        discrepancy_reason: discrepancy !== 0 ? finalizeReason : undefined,
+        discrepancy_note: discrepancy !== 0 ? finalizeNote : undefined,
+        audited_by: finalizeAuditor || undefined,
       };
 
       // 1. Save closing record to IndexedDB & Server
@@ -1078,7 +1141,8 @@ export function DailyClosingPage() {
       setIsDirty(false);
       const timeStr = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
       setLastSavedTime(timeStr);
-      setSuccessMsg(`✓ Shift finalized for ${selectedDate}! Leftover stock carried over to current inventory.`);
+      setIsFinalizeModalOpen(false);
+      setSuccessMsg(`Shift finalized for ${selectedDate}! Leftover stock carried over to current inventory.`);
 
       // FIX #4: Auto-sync products + sales so all devices (phone) get updated stock immediately
       setTimeout(async () => {
@@ -1105,7 +1169,7 @@ export function DailyClosingPage() {
     try {
       await deleteDailyClosing(closing.id);
       await loadClosingData(selectedDate, true);
-      setSuccessMsg('🔓 Shift re-opened. You can now adjust unsold or spoilage counts and finalize again.');
+      setSuccessMsg('Shift re-opened. You can now adjust unsold or spoilage counts and finalize again.');
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Failed to re-open shift');
     } finally {
@@ -1116,7 +1180,7 @@ export function DailyClosingPage() {
   // Recalculate live sales
   const handleRecalculate = async () => {
     await loadClosingData(selectedDate, true);
-    setSuccessMsg('🔄 Recalculated live sales for ' + selectedDate);
+    setSuccessMsg('Recalculated live sales for ' + selectedDate);
   };
 
   // 1-Click Copy Summary for Messenger / SMS
@@ -1130,10 +1194,10 @@ export function DailyClosingPage() {
     });
 
     const diffText = (closing.cash_discrepancy ?? 0) === 0
-      ? '✓ TUGMA / BALANSE (₱0.00)'
+      ? 'BALANCED (₱0.00)'
       : (closing.cash_discrepancy ?? 0) > 0
-      ? `+₱${(closing.cash_discrepancy ?? 0).toFixed(2)} (SOBRA SA KAHA)`
-      : `-₱${Math.abs(closing.cash_discrepancy ?? 0).toFixed(2)} (KULANG SA KAHA)`;
+      ? `+₱${(closing.cash_discrepancy ?? 0).toFixed(2)} (DRAWER SURPLUS)`
+      : `-₱${Math.abs(closing.cash_discrepancy ?? 0).toFixed(2)} (DRAWER SHORTAGE)`;
 
     let denomText = '';
     const cd = closing.cash_denominations as any;
@@ -1146,44 +1210,44 @@ export function DailyClosingPage() {
       if (cd.d50)   lines.push(`  ₱50 × ${cd.d50} = ₱${(cd.d50 * 50).toLocaleString('en-PH')}`);
       if (cd.d20)   lines.push(`  ₱20 × ${cd.d20} = ₱${(cd.d20 * 20).toLocaleString('en-PH')}`);
       const coinsTot = (cd.coins || 0) || (((cd.c20 || 0) * 20) + ((cd.c10 || 0) * 10) + ((cd.c5 || 0) * 5) + ((cd.c1 || 0) * 1) + (cd.looseCoins || 0));
-      if (coinsTot > 0) lines.push(`  🪙 Barya: ₱${coinsTot.toLocaleString('en-PH', { minimumFractionDigits: 2 })}`);
+      if (coinsTot > 0) lines.push(`  Coins: ₱${coinsTot.toLocaleString('en-PH', { minimumFractionDigits: 2 })}`);
       if (lines.length > 0) {
-        denomText = `\n----------------------------------------\n💵 BILANGAN NG KAHA (DENOMINATIONS):\n${lines.join('\n')}`;
+        denomText = `\n----------------------------------------\nCASH DENOMINATIONS:\n${lines.join('\n')}`;
       }
     }
 
-    const profitSection = (!hideCostFromCashier || isOwner) ? `🥘 Puhunan (COGS): ₱${(closing.total_cogs || 0).toLocaleString('en-PH', { minimumFractionDigits: 2 })}
-💵 Gross Profit: ₱${(closing.total_gross_profit || 0).toLocaleString('en-PH', { minimumFractionDigits: 2 })}
-🗑️ Spoilage / Tapon: ₱${(closing.total_spoilage_loss || 0).toLocaleString('en-PH', { minimumFractionDigits: 2 })} (${closing.total_spoilage || 0} pcs)
-⭐ Net Shift Income: ₱${netEstimatedProfit.toLocaleString('en-PH', { minimumFractionDigits: 2 })}` : `📦 Kabuuang Benta: ₱${(closing.total_revenue || 0).toLocaleString('en-PH', { minimumFractionDigits: 2 })}`;
+    const profitSection = (!hideCostFromCashier || isOwner) ? `Cost of Goods Sold (COGS): ₱${(closing.total_cogs || 0).toLocaleString('en-PH', { minimumFractionDigits: 2 })}
+Gross Profit: ₱${(closing.total_gross_profit || 0).toLocaleString('en-PH', { minimumFractionDigits: 2 })}
+Spoilage / Loss: ₱${(closing.total_spoilage_loss || 0).toLocaleString('en-PH', { minimumFractionDigits: 2 })} (${closing.total_spoilage || 0} pcs)
+Net Shift Income: ₱${netEstimatedProfit.toLocaleString('en-PH', { minimumFractionDigits: 2 })}` : `Total Revenue: ₱${(closing.total_revenue || 0).toLocaleString('en-PH', { minimumFractionDigits: 2 })}`;
 
-    const text = `📊 BUOD NG BENTA (DAILY CLOSING)
-Tindahan: ${storeSettings.store_name || 'AKING TINDAHAN'}
-Petsa: ${dateFormatted}
+    const text = `DAILY CLOSING SUMMARY
+Store: ${storeSettings.store_name || 'MY STORE'}
+Date: ${dateFormatted}
 ----------------------------------------
-💰 Gross Sales: ₱${(closing.total_revenue || 0).toLocaleString('en-PH', { minimumFractionDigits: 2 })}
-📦 Nabentang Dami: ${closing.total_sold || 0} piraso / kilo
+Gross Sales: ₱${(closing.total_revenue || 0).toLocaleString('en-PH', { minimumFractionDigits: 2 })}
+Total Sold Units: ${closing.total_sold || 0} pcs / kg
 ${profitSection}
 ----------------------------------------
-💵 KAHA & CASH BREAKDOWN:
-🪙 Panimulang Pondo: ₱${(closing.opening_cash || 0).toLocaleString('en-PH', { minimumFractionDigits: 2 })}
-💸 Bawas Gastos sa Kaha: -₱${(closing.cash_expenses || 0).toLocaleString('en-PH', { minimumFractionDigits: 2 })}
-= Net Starting Pondo: ₱${((closing.opening_cash || 0) - (closing.cash_expenses || 0)).toLocaleString('en-PH', { minimumFractionDigits: 2 })}
-💵 Benta sa Cash: ₱${((closing.cash_sales ?? closing.total_revenue) || 0).toLocaleString('en-PH', { minimumFractionDigits: 2 })}
-📒 Benta sa Utang (Credit): ₱${(closing.credit_sales || 0).toLocaleString('en-PH', { minimumFractionDigits: 2 })}
-🤝 Nakolektang Bayad sa Utang: +₱${(closing.debt_collections || 0).toLocaleString('en-PH', { minimumFractionDigits: 2 })}
-🎯 Bills / Hulog: -₱${(closing.bills_allocation || 0).toLocaleString('en-PH', { minimumFractionDigits: 2 })}
-💰 Inaasahang Cash sa Kaha: ₱${(closing.expected_cash_on_hand || 0).toLocaleString('en-PH', { minimumFractionDigits: 2 })}
-🪙 Aktwal na Bilang ng Cash: ₱${(closing.actual_cash_on_hand || 0).toLocaleString('en-PH', { minimumFractionDigits: 2 })}
-⚖️ Status ng Kaha: ${diffText}${denomText}
+CASH DRAWER BREAKDOWN:
+Opening Cash: ₱${(closing.opening_cash || 0).toLocaleString('en-PH', { minimumFractionDigits: 2 })}
+Drawer Expenses Paid: -₱${(closing.cash_expenses || 0).toLocaleString('en-PH', { minimumFractionDigits: 2 })}
+= Net Starting Float: ₱${((closing.opening_cash || 0) - (closing.cash_expenses || 0)).toLocaleString('en-PH', { minimumFractionDigits: 2 })}
+Cash Sales Received: ₱${((closing.cash_sales ?? closing.total_revenue) || 0).toLocaleString('en-PH', { minimumFractionDigits: 2 })}
+Credit Sales (Receivable): ₱${(closing.credit_sales || 0).toLocaleString('en-PH', { minimumFractionDigits: 2 })}
+Debt Collections (Cash In): +₱${(closing.debt_collections || 0).toLocaleString('en-PH', { minimumFractionDigits: 2 })}
+Bills Reserve Allocation: -₱${(closing.bills_allocation || 0).toLocaleString('en-PH', { minimumFractionDigits: 2 })}
+Expected Drawer Cash: ₱${(closing.expected_cash_on_hand || 0).toLocaleString('en-PH', { minimumFractionDigits: 2 })}
+Actual Counted Cash: ₱${(closing.actual_cash_on_hand || 0).toLocaleString('en-PH', { minimumFractionDigits: 2 })}
+Cash Discrepancy Status: ${diffText}${denomText}
 ----------------------------------------
-✅ Katayuan: ${closing.status === 'FINALIZED' ? 'SARADO NA AT NA-REMIT NA' : 'DRAFT / BUKAS PA ANG SHIFT'}`;
+Shift Status: ${closing.status === 'FINALIZED' ? 'FINALIZED & CONSOLIDATED' : 'DRAFT / SHIFT OPEN'}`;
 
     navigator.clipboard.writeText(text).then(() => {
-      setSuccessMsg('✓ Na-kopya na ang Buod ng Benta para sa Messenger / SMS!');
+      setSuccessMsg('Daily Closing Summary copied to clipboard!');
       setTimeout(() => setSuccessMsg(null), 4000);
     }).catch(() => {
-      alert('Hindi makopya sa clipboard. Paki-check ang clipboard permissions.');
+      alert('Failed to copy to clipboard. Please check clipboard permissions.');
     });
   };
 
@@ -1237,8 +1301,10 @@ ${profitSection}
       <div className="flex-shrink-0 flex items-center justify-between gap-1.5">
         {/* Left: Date & Status */}
         <div className="flex items-center gap-1.5 shrink-0">
-          <div className="flex items-center gap-1 bg-surface-900 border border-surface-700/80 rounded-lg px-2 py-0.5 shadow-xs">
-            <span className="text-[11px] text-surface-400">📅</span>
+          <div className="flex items-center gap-1.5 bg-surface-900 border border-surface-700/80 rounded-lg px-2 py-1 shadow-xs">
+            <svg className="w-3.5 h-3.5 text-surface-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
+            </svg>
             <input
               type="date"
               value={selectedDate}
@@ -1257,16 +1323,16 @@ ${profitSection}
               ? 'bg-success-500/20 text-success-400 border-success-500/30'
               : 'bg-warning-500/20 text-warning-400 border-warning-500/30'
           }`}>
-            {closing?.status === 'FINALIZED' ? '✓ Closed' : 'Draft'}
+            {closing?.status === 'FINALIZED' ? 'Closed' : 'Draft'}
           </span>
 
           {isDirty ? (
-            <span className="text-[10px] text-amber-400 font-bold animate-pulse hidden sm:inline">
-              💾
+            <span className="text-[10px] text-amber-400 font-semibold hidden sm:inline">
+              Unsaved
             </span>
           ) : lastSavedTime ? (
             <span className="text-[10px] text-surface-500 hidden sm:inline" title="Last saved">
-              ✓ {lastSavedTime}
+              Saved {lastSavedTime}
             </span>
           ) : null}
         </div>
@@ -1277,11 +1343,13 @@ ${profitSection}
           <button
             type="button"
             onClick={handleCopyDailySummary}
-            className="px-2 py-1 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 border border-sky-500/30 text-xs font-bold whitespace-nowrap shrink-0 shadow-xs transition-all cursor-pointer flex items-center gap-1 active:scale-95"
-            title="Kopyahin ang Buod ng Benta para kay Boss (Messenger / SMS)"
+            className="px-2 py-1 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 border border-sky-500/30 text-xs font-semibold whitespace-nowrap shrink-0 shadow-xs transition-all cursor-pointer flex items-center gap-1 active:scale-95"
+            title="Copy Daily Closing Summary for Owner (Messenger / SMS)"
           >
-            <span>📲</span>
-            <span className="hidden xs:inline">Buod kay Boss</span>
+            <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" />
+            </svg>
+            <span className="hidden xs:inline">Summary</span>
           </button>
 
           {closing?.status === 'FINALIZED' ? (
@@ -1289,10 +1357,12 @@ ${profitSection}
               type="button"
               onClick={handleReopen}
               disabled={saving}
-              className="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold whitespace-nowrap shrink-0 shadow-xs transition-all cursor-pointer flex items-center gap-1 active:scale-95"
+              className="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-xs font-semibold whitespace-nowrap shrink-0 shadow-xs transition-all cursor-pointer flex items-center gap-1 active:scale-95"
               title="Unlock to edit counts"
             >
-              <span>🔓</span>
+              <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 11V7a4 4 0 118 0m-4 8v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2z" />
+              </svg>
               <span>{saving ? 'Opening...' : 'Re-open'}</span>
             </button>
           ) : (
@@ -1301,10 +1371,9 @@ ${profitSection}
                 type="button"
                 onClick={handleSaveDraft}
                 disabled={saving || loading}
-                className="px-2.5 py-1 rounded-lg bg-primary-600/20 hover:bg-primary-600/30 text-primary-300 border border-primary-500/40 text-xs font-bold whitespace-nowrap shrink-0 shadow-xs transition-all cursor-pointer flex items-center gap-1 active:scale-95"
+                className="px-2.5 py-1 rounded-lg bg-primary-600/20 hover:bg-primary-600/30 text-primary-300 border border-primary-500/40 text-xs font-semibold whitespace-nowrap shrink-0 shadow-xs transition-all cursor-pointer flex items-center gap-1 active:scale-95"
                 title="Save draft"
               >
-                <span>💾</span>
                 <span>{saving ? '...' : 'Save'}</span>
               </button>
 
@@ -1312,10 +1381,9 @@ ${profitSection}
                 type="button"
                 onClick={handleFinalize}
                 disabled={saving || loading}
-                className="px-2.5 py-1 rounded-lg bg-success-600 hover:bg-success-500 disabled:opacity-50 text-white text-xs font-bold whitespace-nowrap shrink-0 shadow-xs transition-all cursor-pointer flex items-center gap-1 active:scale-95"
+                className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-semibold whitespace-nowrap shrink-0 shadow-xs transition-all cursor-pointer flex items-center gap-1 active:scale-95"
                 title="Finalize shift and carry over remaining stock"
               >
-                <span>🔒</span>
                 <span>{saving ? '...' : 'Finalize'}</span>
               </button>
             </>
@@ -1344,7 +1412,6 @@ ${profitSection}
                     onClick={() => setIsMoreMenuOpen(false)}
                     className="flex items-center gap-2 px-3 py-2 text-surface-200 hover:bg-surface-700/60 font-semibold"
                   >
-                    <span>📝</span>
                     <span>Re-order Sheet</span>
                   </Link>
                   <button
@@ -1352,7 +1419,6 @@ ${profitSection}
                     onClick={() => { setIsPrintModalOpen(true); setIsMoreMenuOpen(false); }}
                     className="w-full text-left flex items-center gap-2 px-3 py-2 text-surface-200 hover:bg-surface-700/60 font-semibold cursor-pointer"
                   >
-                    <span>🖨️</span>
                     <span>Print Z-Reading</span>
                   </button>
                   <button
@@ -1360,7 +1426,6 @@ ${profitSection}
                     onClick={() => { handleCopyDailySummary(); setIsMoreMenuOpen(false); }}
                     className="w-full text-left flex items-center gap-2 px-3 py-2 text-surface-200 hover:bg-surface-700/60 font-semibold cursor-pointer"
                   >
-                    <span>📋</span>
                     <span>Copy Summary</span>
                   </button>
                   <button
@@ -1368,7 +1433,6 @@ ${profitSection}
                     onClick={() => { handleRecalculate(); setIsMoreMenuOpen(false); }}
                     className="w-full text-left flex items-center gap-2 px-3 py-2 text-surface-200 hover:bg-surface-700/60 font-semibold cursor-pointer border-t border-surface-700/40"
                   >
-                    <span>🔄</span>
                     <span>Recalculate Sales</span>
                   </button>
                 </div>
@@ -1381,25 +1445,38 @@ ${profitSection}
       {successMsg && (
         <div className="p-2 sm:p-2.5 rounded-xl bg-success-500/10 border border-success-500/30 text-success-400 text-xs flex items-center justify-between">
           <span>{successMsg}</span>
-          <button onClick={() => setSuccessMsg(null)} className="text-success-400 hover:text-success-200 ml-2 cursor-pointer">✕</button>
+          <button onClick={() => setSuccessMsg(null)} className="text-success-400 hover:text-success-200 ml-2 cursor-pointer"><svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" /></svg></button>
         </div>
       )}
 
       {errorMsg && (
         <div className="p-2 sm:p-2.5 rounded-xl bg-danger-500/10 border border-danger-500/30 text-danger-400 text-xs flex items-center justify-between">
-          <span>⚠️ {errorMsg}</span>
-          <button onClick={() => setErrorMsg(null)} className="text-danger-400 hover:text-danger-200 ml-2 cursor-pointer">✕</button>
+          <div className="flex items-center gap-1.5">
+            <svg className="w-4 h-4 text-danger-400 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
+            </svg>
+            <span>{errorMsg}</span>
+          </div>
+          <button onClick={() => setErrorMsg(null)} className="text-danger-400 hover:text-danger-200 ml-2 cursor-pointer p-0.5">
+            <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+            </svg>
+          </button>
         </div>
       )}
 
-      {/* FIX #1: Opening Cash Prompt Banner — shows when no opening cash is set for today */}
+      {/* Opening Cash Prompt Banner — shows when no opening cash is set for today */}
       {showOpeningCashPrompt && closing && closing.status !== 'FINALIZED' && (closing.opening_cash ?? 0) === 0 && (
         <div className="flex items-start gap-2.5 p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/40 text-amber-300 text-xs animate-fade-in">
-          <span className="text-lg shrink-0">💰</span>
+          <div className="w-8 h-8 rounded-lg bg-amber-500/20 text-amber-400 border border-amber-500/30 flex items-center justify-center shrink-0">
+            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 9V7a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2m2 4h10a2 2 0 002-2v-6a2 2 0 00-2-2H9a2 2 0 00-2 2v6a2 2 0 002 2zm7-5a2 2 0 11-4 0 2 2 0 014 0z" />
+            </svg>
+          </div>
           <div className="flex-1 min-w-0">
-            <p className="font-bold text-amber-200">Mag-set ng Opening Cash para ngayon!</p>
+            <p className="font-bold text-amber-200">Set Opening Cash for today!</p>
             <p className="text-amber-400/80 text-[11px] mt-0.5">
-              Ang "Opening Cash" ay ang pera sa kaha bago magsimula ang benta ngayon (hal. ₱500 na float). I-type ang halaga sa ibaba sa loob ng Cash Drawer section.
+              Opening cash is the starting float in the drawer before today's sales. Enter the amount in the Cash Drawer section below.
             </p>
           </div>
           <button
@@ -1407,85 +1484,130 @@ ${profitSection}
             onClick={() => { setShowOpeningCashPrompt(false); setIsCashDrawerOpen(true); }}
             className="shrink-0 px-2.5 py-1 rounded-lg bg-amber-500 text-surface-950 font-bold text-[11px] cursor-pointer hover:bg-amber-400 transition-colors active:scale-95 whitespace-nowrap"
           >
-            I-set Ngayon ▸
+            Set Now →
           </button>
           <button
             type="button"
             onClick={() => setShowOpeningCashPrompt(false)}
-            className="shrink-0 text-amber-500/60 hover:text-amber-300 cursor-pointer"
+            className="shrink-0 text-amber-500/60 hover:text-amber-300 cursor-pointer p-0.5"
             title="Dismiss"
           >
-            ✕
+            <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+            </svg>
           </button>
         </div>
       )}
 
-      {/* Row 2: 4-Department Ribbon, Category Dropdown + Financial Summary Ribbon */}
+      {/* StoreHub Operational Mode Switcher: Inventory Closing vs Staff Shifts Audit */}
+      <div className="flex-shrink-0 flex items-center justify-between border-b border-surface-800 pb-1.5">
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setOperationalView('inventory')}
+            className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
+              operationalView === 'inventory'
+                ? 'bg-primary-600 text-white shadow-xs'
+                : 'bg-surface-850 hover:bg-surface-800 text-surface-300'
+            }`}
+          >
+            <svg className="w-3.5 h-3.5 text-primary-300" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 6l3 1m0 0l-3 9a5.002 5.002 0 006.001 0M6 7l3 9M6 7l6-2m6 2l3-1m-3 1l-3 9a5.002 5.002 0 006.001 0M18 7l3 9m-3-9l-6-2m0-2v2m0 16V5m0 16H9m3 0h3" />
+            </svg>
+            <span>Daily Closing & Z-Reading</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setOperationalView('shifts')}
+            className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
+              operationalView === 'shifts'
+                ? 'bg-primary-600 text-white shadow-xs'
+                : 'bg-surface-850 hover:bg-surface-800 text-surface-300'
+            }`}
+          >
+            <svg className="w-3.5 h-3.5 text-surface-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2" />
+            </svg>
+            <span>Staff Attendance & Shifts Audit</span>
+          </button>
+        </div>
+      </div>
+
+      {operationalView === 'shifts' ? (
+        <StaffShiftAuditTab selectedDate={selectedDate} />
+      ) : (
+        <>
+      {/* Row 2: Business Filter Ribbon & Financial Summary Bar */}
       {closing && (
         <div className="flex-shrink-0 space-y-1">
           {/* Business Department Filter Ribbon */}
-          <div className="flex items-center gap-1 overflow-x-auto no-scrollbar pb-0.5">
-            {departments.map(dept => {
-              const isSelected = selectedDept === dept.id;
-              return (
-                <button
-                  key={dept.id}
-                  type="button"
-                  onClick={() => {
-                    setSelectedDept(dept.id);
-                    setCategoryFilter(null);
-                    setRicePackagingFilter('all');
-                    setCurrentPage(1);
-                  }}
-                  className={`flex items-center gap-1 px-2.5 py-1 rounded-lg font-bold text-xs whitespace-nowrap transition-all cursor-pointer shadow-xs ${
-                    isSelected
-                      ? 'bg-primary-600 text-white shadow-primary-600/30 ring-1 ring-primary-500 scale-[1.02]'
-                      : 'bg-surface-850 hover:bg-surface-800 text-surface-300 hover:text-surface-100 border border-surface-700/60'
-                  }`}
-                >
-                  <span>{dept.icon}</span>
-                  <span>{dept.label}</span>
-                </button>
-              );
-            })}
-          </div>
+          <BusinessFilterRibbon
+            selectedBusiness={selectedDept}
+            showAllOption={false}
+            onSelectBusiness={(deptId: string) => {
+              setSelectedDept(deptId as any);
+              setCategoryFilter(null);
+              setRicePackagingFilter('all');
+              setCurrentPage(1);
+            }}
+          />
 
-          <div className="flex items-center justify-between gap-1 p-1 px-2 rounded-xl bg-surface-900 border border-surface-700/60 text-xs shadow-xs">
-            {/* Category Dropdown and Bigasan Packaging Dropdown on the left (Single Row) */}
+          <div className="flex items-center justify-between gap-1.5 p-1 px-2 rounded-xl bg-surface-900 border border-surface-800/60 text-xs shadow-xs">
+            {/* Search, Category Dropdown and Bigasan Packaging Dropdown (Single Row) */}
             <div className="shrink-0 flex items-center gap-1.5 flex-nowrap overflow-x-auto no-scrollbar">
+              {/* Search input */}
+              <div className="relative flex-1 min-w-[120px] max-w-xs">
+                <svg className="absolute left-2 top-1/2 -translate-y-1/2 w-3 h-3 text-surface-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+                </svg>
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={e => { setSearchQuery(e.target.value); setCurrentPage(1); }}
+                  placeholder="Search item or SKU..."
+                  className="w-full h-7 pl-7 pr-3 text-[11px] rounded-lg bg-surface-900 border border-surface-800/60 text-surface-100 placeholder-surface-500 focus:outline-none focus:border-primary-500"
+                />
+              </div>
+
               <select
                 value={categoryFilter ?? 'all'}
                 onChange={e => {
                   setCategoryFilter(e.target.value === 'all' ? null : Number(e.target.value));
                   setCurrentPage(1);
                 }}
-                className="px-2 py-0.5 rounded-lg bg-surface-800 border border-surface-700/80 text-surface-100 text-xs font-bold focus:outline-none focus:border-primary-500 cursor-pointer shadow-xs max-w-[145px] sm:max-w-xs truncate"
+                className="h-7 px-2 rounded-lg bg-surface-900 border border-surface-800/60 text-surface-200 text-[11px] font-semibold focus:outline-none focus:border-primary-500 cursor-pointer shadow-xs max-w-[160px] sm:max-w-xs truncate"
               >
-                {closingCategories.length > 1 && <option value="all">🏷️ Lahat ng {departments.find(d => d.id === selectedDept)?.label || ''} Kategorya</option>}
+                <option value="all">All Categories ({departments.find(d => d.id === selectedDept)?.label || ''})</option>
                 {closingCategories.map(cat => (
                   <option key={cat.id} value={cat.id}>
-                    {getCategoryIcon(cat.name)} {cat.name} ({cat.count})
+                    {cat.name} ({cat.count})
                   </option>
                 ))}
               </select>
 
               {/* Bigasan (Rice) Packaging Filter Dropdown - Inlined */}
               {selectedDept === 'rice' && (
-                <select
-                  value={ricePackagingFilter}
-                  onChange={e => {
-                    setRicePackagingFilter(e.target.value as RicePackagingFilter);
-                    setCurrentPage(1);
-                  }}
-                  className="px-2 py-0.5 rounded-lg bg-surface-800 border border-amber-600/60 text-amber-300 text-xs font-bold focus:outline-none focus:border-amber-500 cursor-pointer shadow-xs max-w-[130px] sm:max-w-xs truncate"
-                  title="I-filter ayon sa Sukat / Packaging"
-                >
-                  {RICE_PACKAGING_OPTIONS.map(opt => (
-                    <option key={opt.key} value={opt.key}>
-                      {opt.icon} {opt.label}
-                    </option>
-                  ))}
-                </select>
+                <>
+                  <select
+                    value={ricePackagingFilter}
+                    onChange={e => {
+                      setRicePackagingFilter(e.target.value as RicePackagingFilter);
+                      setCurrentPage(1);
+                    }}
+                    className="h-7 px-2 rounded-lg bg-surface-900 border border-amber-600/60 text-amber-300 text-[11px] font-bold focus:outline-none focus:border-amber-500 cursor-pointer shadow-xs max-w-[130px] sm:max-w-xs truncate"
+                    title="Filter by packaging size"
+                  >
+                    {RICE_PACKAGING_OPTIONS.map(opt => (
+                      <option key={opt.key} value={opt.key}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                  <span className="h-7 px-2.5 rounded-lg bg-amber-500/15 border border-amber-500/30 flex items-center gap-1.5 text-[10px] font-extrabold text-amber-300 shrink-0" title="Total Equivalent Rice Unsold Weight across all packs & sacks">
+                    <span>{riceClosingTotals.totalKg.toLocaleString()} kg</span>
+                    <span className="text-amber-400/80 text-[9px] font-medium">({riceClosingTotals.totalCavanes} Sacks)</span>
+                  </span>
+                </>
               )}
             </div>
 
@@ -1522,9 +1644,9 @@ ${profitSection}
               >
                 <span>
                   {isBlindActive
-                    ? '🔒 Count Drawer'
+                    ? 'Count Drawer'
                     : (closing.cash_discrepancy ?? 0) === 0
-                    ? '✓ Balanced'
+                    ? 'Balanced'
                     : (closing.cash_discrepancy ?? 0) > 0
                     ? `+${formatCurrency(closing.cash_discrepancy || 0)}`
                     : formatCurrency(closing.cash_discrepancy || 0)}
@@ -1544,16 +1666,15 @@ ${profitSection}
                   <div>
                     <div className="flex items-center justify-between">
                       <span className="text-[9px] sm:text-[10px] text-amber-400 font-bold uppercase truncate">
-                        1. Pondo (Opening Cash)
+                        1. Opening Float (Cash)
                       </span>
                       <button
                         type="button"
                         onClick={handleOpenNewExpense}
                         className="text-[9px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 hover:bg-amber-500/30 font-bold border border-amber-500/40 cursor-pointer transition-all active:scale-95 flex items-center gap-0.5"
-                        title="Magtala ng Gastos mula sa Kaha"
+                        title="Record expense paid from drawer"
                       >
-                        <span>+ 💸</span>
-                        <span>Gastos</span>
+                        <span>+ Expense</span>
                       </button>
                     </div>
 
@@ -1565,36 +1686,37 @@ ${profitSection}
                       <input
                         type="number"
                         min="0"
+                        step="0.01"
                         value={closing.opening_cash === 0 ? '' : closing.opening_cash}
-                        placeholder="0"
+                        placeholder="0.00"
                         onFocus={e => e.target.select()}
                         onClick={e => (e.target as HTMLInputElement).select()}
                         onChange={e => handleUpdateCashField('opening_cash', e.target.value === '' ? 0 : parseFloat(e.target.value) || 0)}
-                        className="w-full mt-0.5 px-1.5 py-0.5 rounded bg-surface-800 border border-surface-700 text-surface-100 text-xs font-bold focus:border-amber-400 focus:outline-none"
+                        className="w-full mt-0.5 px-2 py-1 rounded bg-surface-800 border border-surface-700 text-surface-100 text-xs font-bold tabular-nums focus:border-amber-400 focus:outline-none"
                         title="Starting cash in drawer"
                       />
                     )}
                   </div>
 
-                  {/* Deductions & Net Starting Pondo */}
+                  {/* Deductions & Net Starting Float */}
                   <div className="mt-1 pt-1 border-t border-surface-800/80 space-y-0.5">
                     <div className="flex items-center justify-between text-[10px]">
                       <button
                         type="button"
                         onClick={() => setIsExpenseDrawerExpanded(p => !p)}
                         className="text-rose-400 hover:text-rose-300 font-bold flex items-center gap-1 cursor-pointer truncate"
-                        title="I-click para makita ang listahan ng mga gastos"
+                        title="Click to view list of expenses"
                       >
                         <span>-{formatCurrency(closing.cash_expenses || 0)}</span>
                         <span className="text-[8px] bg-rose-500/20 px-1 py-0.2 rounded text-rose-300">
                           {dayExpenseList.length} {isExpenseDrawerExpanded ? '▲' : '▼'}
                         </span>
                       </button>
-                      <span className="text-[9px] text-surface-400 shrink-0">Bawas Gastos</span>
+                      <span className="text-[9px] text-surface-400 shrink-0">Deduct Expenses</span>
                     </div>
 
                     <div className="flex items-center justify-between text-[10px] font-extrabold bg-surface-950/80 px-1.5 py-0.5 rounded border border-surface-800">
-                      <span className="text-surface-400 text-[8px] uppercase tracking-tight">Net Pondo:</span>
+                      <span className="text-surface-400 text-[8px] uppercase tracking-tight">Net Float:</span>
                       <span className={(closing.opening_cash || 0) - (closing.cash_expenses || 0) >= 0 ? 'text-amber-300' : 'text-rose-400'}>
                         {formatCurrency((closing.opening_cash || 0) - (closing.cash_expenses || 0))}
                       </span>
@@ -1605,32 +1727,32 @@ ${profitSection}
                 {/* Step 2: Today's Net Movement (Inflows from Sales & Debt) */}
                 <div className="p-1.5 sm:p-2 rounded-lg bg-surface-900 border border-surface-700/50 min-w-0 flex flex-col justify-between">
                   <span className="text-[9px] sm:text-[10px] text-emerald-400 font-bold uppercase truncate">
-                    2. Pasok mula Benta
+                    2. Net Inflow
                   </span>
                   <div className="flex items-center justify-between text-[11px] font-semibold mt-0.5">
                     <span className="text-emerald-400 truncate">+{formatCurrency(closing.cash_sales ?? closing.total_revenue)}</span>
-                    <span className="text-[9px] text-surface-500 shrink-0 ml-1">Cash Benta</span>
+                    <span className="text-[9px] text-surface-500 shrink-0 ml-1">Cash Sales</span>
                   </div>
                   {(closing.debt_collections || 0) > 0 ? (
                     <div className="flex items-center justify-between text-[10px] font-medium text-sky-400 mt-0.5">
                       <span className="truncate">+{formatCurrency(closing.debt_collections || 0)}</span>
-                      <span className="text-[8px] text-sky-300/80 shrink-0 ml-1">Bayad Utang</span>
+                      <span className="text-[8px] text-sky-300/80 shrink-0 ml-1">Debt Paid</span>
                     </div>
                   ) : null}
                   {(closing.credit_sales || 0) > 0 ? (
                     <div className="flex items-center justify-between text-[9px] text-surface-500 mt-0.5">
                       <span className="truncate">({formatCurrency(closing.credit_sales || 0)})</span>
-                      <span className="text-[8px] text-surface-500 shrink-0 ml-1">Pina-utang</span>
+                      <span className="text-[8px] text-surface-500 shrink-0 ml-1">Credit Sales</span>
                     </div>
                   ) : null}
                   {(closing.bills_allocation || 0) > 0 && (
                     <div className="flex items-center justify-between text-[9px] text-amber-400 mt-0.5">
                       <span className="truncate">-{formatCurrency(closing.bills_allocation || 0)}</span>
-                      <span className="text-[8px] text-surface-500 shrink-0 ml-1">Bills Hulog</span>
+                      <span className="text-[8px] text-surface-500 shrink-0 ml-1">Bills Fund</span>
                     </div>
                   )}
                   <span className="text-[8px] sm:text-[9px] text-surface-500 mt-0.5 block truncate">
-                    Kabuuang pasok sa kaha
+                    Total drawer inflow
                   </span>
                 </div>
 
@@ -1642,10 +1764,10 @@ ${profitSection}
                   {isBlindActive ? (
                     <div className="my-auto py-1">
                       <p className="text-xs font-bold text-amber-300 flex items-center gap-1">
-                        <span>🔒</span> <span>Blind Count</span>
+                        <span>Blind Count</span>
                       </p>
                       <span className="text-[8px] text-surface-500 block">
-                        Bilangin muna sa Step 4 bago ipakita
+                        Count in Step 4 to reveal
                       </span>
                     </div>
                   ) : (
@@ -1654,7 +1776,7 @@ ${profitSection}
                         {formatCurrency(closing.expected_cash_on_hand || 0)}
                       </p>
                       <span className="text-[8px] sm:text-[9px] text-surface-500 mt-0.5 block truncate">
-                        (Net Pondo + Benta)
+                        (Net Float + Sales)
                       </span>
                     </>
                   )}
@@ -1676,12 +1798,13 @@ ${profitSection}
                     <input
                       type="number"
                       min="0"
+                      step="0.01"
                       value={closing.actual_cash_on_hand === 0 ? '' : closing.actual_cash_on_hand}
-                      placeholder="0"
+                      placeholder="0.00"
                       onFocus={e => e.target.select()}
                       onClick={e => (e.target as HTMLInputElement).select()}
                       onChange={e => handleUpdateCashField('actual_cash_on_hand', e.target.value === '' ? 0 : parseFloat(e.target.value) || 0)}
-                      className="w-full mt-0.5 px-1.5 py-0.5 rounded bg-surface-900 border border-emerald-500/60 text-emerald-400 text-xs font-extrabold focus:border-emerald-400 focus:outline-none"
+                      className="w-full mt-0.5 px-2 py-1 rounded bg-surface-900 border border-emerald-500/60 text-emerald-400 text-xs font-extrabold tabular-nums focus:border-emerald-400 focus:outline-none"
                       title="Actual counted cash in drawer tonight"
                     />
                   )}
@@ -1694,7 +1817,9 @@ ${profitSection}
                     className="mt-1 w-full flex items-center justify-center gap-1 py-0.5 px-1.5 rounded bg-emerald-600/30 hover:bg-emerald-600/50 text-emerald-300 border border-emerald-500/50 text-[10px] font-bold transition-all cursor-pointer shadow-xs active:scale-95"
                     title="Denomination Counter"
                   >
-                    <span>🧮</span>
+                    <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 7h6m0 10v-3m-3 3h.01M9 17h.01M9 14h.01M12 14h.01M15 11h.01M12 11h.01M9 11h.01M7 21h10a2 2 0 002-2V5a2 2 0 00-2-2H7a2 2 0 00-2 2v14a2 2 0 002 2z" />
+                    </svg>
                     <span>Count Drawer</span>
                   </button>
                   {isBlindActive && (closing.actual_cash_on_hand || 0) > 0 && (
@@ -1703,7 +1828,7 @@ ${profitSection}
                       onClick={() => setHasRevealedBlindCount(true)}
                       className="mt-1 w-full py-0.5 px-1.5 rounded bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/40 text-[9px] font-bold cursor-pointer transition-all active:scale-95 text-center"
                     >
-                      👁️ Submit & Reveal Reconciliation
+                      Submit & Reveal Reconciliation
                     </button>
                   )}
                 </div>
@@ -1714,9 +1839,11 @@ ${profitSection}
                 <div className="p-2 sm:p-2.5 rounded-lg bg-surface-900/90 border border-surface-700/60 animate-fade-in space-y-2">
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-1.5">
-                      <span className="text-sm">💸</span>
+                      <svg className="w-4 h-4 text-rose-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 9V7a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2m2 4h10a2 2 0 002-2v-6a2 2 0 00-2-2H9a2 2 0 00-2 2v6a2 2 0 002 2zm7-5a2 2 0 11-4 0 2 2 0 014 0z" />
+                      </svg>
                       <span className="text-xs font-bold text-surface-200">
-                        Mga Gastos sa Kaha Ngayong Araw ({dayExpenseList.length})
+                        Today's Drawer Expenses ({dayExpenseList.length})
                       </span>
                       <span className="text-xs font-extrabold text-rose-400 ml-1">
                         -{formatCurrency(closing.cash_expenses || 0)}
@@ -1728,13 +1855,13 @@ ${profitSection}
                       className="px-2 py-0.5 rounded bg-primary-600 hover:bg-primary-500 text-white text-[11px] font-bold cursor-pointer transition-all flex items-center gap-1"
                     >
                       <span>+</span>
-                      <span>Magtala ng Gastos</span>
+                      <span>+ Record Expense</span>
                     </button>
                   </div>
 
                   {dayExpenseList.length === 0 ? (
                     <div className="text-center py-3 text-surface-400 text-xs bg-surface-950/40 rounded border border-surface-800">
-                      Walang naitalang gastos mula sa kaha ngayong araw.
+                      No drawer expenses recorded today.
                     </div>
                   ) : (
                     <div className="max-h-48 overflow-y-auto space-y-1 pr-1">
@@ -1751,12 +1878,12 @@ ${profitSection}
                               {exp.description.replace('[Petty Cash]', '').trim()}
                             </span>
                             {exp.description.includes('[Petty Cash]') ? (
-                              <span className="text-[9px] px-1 py-0.2 rounded bg-amber-500/20 text-amber-300 font-bold shrink-0 border border-amber-500/30">
-                                💵 Kaha
+                              <span className="text-[9px] px-1.5 py-0.2 rounded bg-amber-500/20 text-amber-300 font-bold shrink-0 border border-amber-500/30">
+                                Drawer
                               </span>
                             ) : (
-                              <span className="text-[9px] px-1 py-0.2 rounded bg-sky-500/20 text-sky-300 font-bold shrink-0 border border-sky-500/30">
-                                💼 Bulsa
+                              <span className="text-[9px] px-1.5 py-0.2 rounded bg-sky-500/20 text-sky-300 font-bold shrink-0 border border-sky-500/30">
+                                Pocket
                               </span>
                             )}
                           </div>
@@ -1768,17 +1895,21 @@ ${profitSection}
                               type="button"
                               onClick={() => handleOpenEditExpense(exp)}
                               className="text-surface-400 hover:text-primary-400 p-0.5 transition-colors cursor-pointer"
-                              title="I-edit ang gastos"
+                              title="Edit expense"
                             >
-                              ✏️
+                              <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
+                              </svg>
                             </button>
                             <button
                               type="button"
                               onClick={() => handleDeleteDrawerExpense(exp)}
                               className="text-surface-400 hover:text-rose-400 p-0.5 transition-colors cursor-pointer"
-                              title="Tanggalin ang gastos"
+                              title="Delete expense"
                             >
-                              🗑️
+                              <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                              </svg>
                             </button>
                           </div>
                         </div>
@@ -1801,7 +1932,11 @@ ${profitSection}
           </div>
         ) : !closing || closing.items.length === 0 ? (
           <div className="text-center py-16">
-            <span className="text-4xl mb-3 block">📋</span>
+            <div className="w-10 h-10 rounded-full bg-surface-800 text-surface-400 flex items-center justify-center mx-auto mb-2">
+              <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2" />
+              </svg>
+            </div>
             <p className="text-surface-300 font-medium">No products available for closing</p>
           </div>
         ) : (
@@ -1812,31 +1947,31 @@ ${profitSection}
               <table className="w-full text-left border-collapse whitespace-nowrap">
                 <thead className="sticky top-0 bg-surface-900 border-b border-surface-700/60 z-20 shadow-sm">
                   <tr>
-                    <th className="px-2 py-1.5 text-[11px] font-bold text-surface-300 uppercase tracking-wider text-left min-w-[85px]">
+                    <th className="px-2 py-1.5 text-[11px] font-bold text-surface-300 uppercase tracking-wider text-left min-w-[110px] sm:min-w-[140px]">
                       PRODUCT
                     </th>
-                    <th className="px-0.5 py-1.5 text-[11px] font-bold text-yellow-400 uppercase tracking-wider text-center min-w-[34px]" title="Natirang stocks mula kahapon (Yesterday's unsold)">
+                    <th className="px-1 py-1.5 text-[11px] font-bold text-yellow-400 uppercase tracking-wider text-center min-w-[62px] sm:min-w-[72px]" title="Leftover stock from yesterday">
                       PREV
                     </th>
-                    <th className="px-0.5 py-1.5 text-[11px] font-bold text-primary-300 uppercase tracking-wider text-center min-w-[34px]" title="Ordered mula sa Re-Order Sheet">
+                    <th className="px-1 py-1.5 text-[11px] font-bold text-primary-300 uppercase tracking-wider text-center min-w-[62px] sm:min-w-[72px]" title="Restocked from Re-order Sheet">
                       ORD
                     </th>
-                    <th className="px-0.5 py-1.5 text-[11px] font-bold text-surface-200 uppercase tracking-wider text-center min-w-[36px]" title="Total Prepared = Prev + Ordered">
+                    <th className="px-1 py-1.5 text-[11px] font-bold text-surface-200 uppercase tracking-wider text-center min-w-[62px] sm:min-w-[72px]" title="Total Prepared = Prev + Ordered">
                       PREP
                     </th>
-                    <th className="px-0.5 py-1.5 text-[11px] font-bold text-primary-400 uppercase tracking-wider text-center min-w-[34px]" title="Nabili mula sa POS">
+                    <th className="px-1 py-1.5 text-[11px] font-bold text-primary-400 uppercase tracking-wider text-center min-w-[62px] sm:min-w-[72px]" title="Sold via POS checkout">
                       SOLD
                     </th>
-                    <th className="px-0.5 py-1.5 text-[11px] font-bold text-surface-200 uppercase tracking-wider text-center bg-surface-800/40 min-w-[36px]" title="Natirang sticks sa display tray">
+                    <th className="px-1 py-1.5 text-[11px] font-bold text-surface-200 uppercase tracking-wider text-center bg-surface-800/40 min-w-[66px] sm:min-w-[76px]" title="Unsold stock on tray">
                       TRAY
                     </th>
-                    <th className="px-0.5 py-1.5 text-[11px] font-bold text-danger-300 uppercase tracking-wider text-center bg-danger-950/20 min-w-[34px]" title="Tapon o Spoilage">
+                    <th className="px-1 py-1.5 text-[11px] font-bold text-danger-300 uppercase tracking-wider text-center bg-danger-950/20 min-w-[62px] sm:min-w-[72px]" title="Spoiled or damaged stock">
                       SPOIL
                     </th>
-                    <th className="px-0.5 py-1.5 text-[10px] font-bold text-surface-300 uppercase tracking-wider text-center min-w-[26px]" title="Discrepancy / Kulang o Sobra">
+                    <th className="px-1 py-1.5 text-[10px] font-bold text-surface-300 uppercase tracking-wider text-center min-w-[46px] sm:min-w-[54px]" title="Discrepancy (Over / Short)">
                       DISC
                     </th>
-                    <th className="px-1.5 py-1.5 text-[11px] font-bold text-surface-300 uppercase tracking-wider text-right min-w-[48px]" title="Benta (Revenue) at Tubo (Gross Profit)">
+                    <th className="px-2 py-1.5 text-[11px] font-bold text-surface-300 uppercase tracking-wider text-right min-w-[65px] sm:min-w-[80px]" title="Sales Revenue and Gross Profit">
                       TOTAL
                     </th>
                   </tr>
@@ -1864,7 +1999,7 @@ ${profitSection}
                               onFocus={e => e.target.select()}
                               onClick={e => (e.target as HTMLInputElement).select()}
                               onChange={e => handleUpdateItem(item.product_id, 'prev_stock', e.target.value === '' ? 0 : parseInt(e.target.value) || 0)}
-                              className="w-9 sm:w-10 h-7 mx-auto px-0.5 py-0.5 text-center rounded bg-surface-800 border border-yellow-500/40 text-yellow-300 text-xs font-bold focus:border-yellow-400 focus:outline-none"
+                              className="w-16 sm:w-18 h-7.5 mx-auto px-1 py-0.5 text-center rounded-lg bg-surface-800 border border-yellow-500/50 text-yellow-300 text-xs font-bold tabular-nums [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none focus:border-yellow-400 focus:ring-1 focus:ring-yellow-500/50 focus:outline-none"
                             />
                           )}
                         </td>
@@ -1881,7 +2016,7 @@ ${profitSection}
                               onFocus={e => e.target.select()}
                               onClick={e => (e.target as HTMLInputElement).select()}
                               onChange={e => handleUpdateItem(item.product_id, 'received_qty', e.target.value === '' ? 0 : parseInt(e.target.value) || 0)}
-                              className="w-9 sm:w-10 h-7 mx-auto px-0.5 py-0.5 text-center rounded bg-surface-800 border border-primary-500/40 text-primary-300 text-xs font-bold focus:border-primary-400 focus:outline-none"
+                              className="w-16 sm:w-18 h-7.5 mx-auto px-1 py-0.5 text-center rounded-lg bg-surface-800 border border-primary-500/50 text-primary-300 text-xs font-bold tabular-nums [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none focus:border-primary-400 focus:ring-1 focus:ring-primary-500/50 focus:outline-none"
                             />
                           )}
                         </td>
@@ -1898,7 +2033,7 @@ ${profitSection}
                               onFocus={e => e.target.select()}
                               onClick={e => (e.target as HTMLInputElement).select()}
                               onChange={e => handleUpdateItem(item.product_id, 'prepared_qty', e.target.value === '' ? 0 : parseInt(e.target.value) || 0)}
-                              className="w-10 sm:w-11 h-7 mx-auto px-0.5 py-0.5 text-center rounded bg-surface-800 border border-surface-600 text-surface-100 text-xs font-bold focus:border-surface-400 focus:outline-none"
+                              className="w-16 sm:w-18 h-7.5 mx-auto px-1 py-0.5 text-center rounded-lg bg-surface-800 border border-surface-600 text-surface-100 text-xs font-bold tabular-nums [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none focus:border-surface-400 focus:ring-1 focus:ring-surface-400/50 focus:outline-none"
                             />
                           )}
                         </td>
@@ -1915,7 +2050,7 @@ ${profitSection}
                               onFocus={e => e.target.select()}
                               onClick={e => (e.target as HTMLInputElement).select()}
                               onChange={e => handleUpdateItem(item.product_id, 'sold_qty', e.target.value === '' ? 0 : parseInt(e.target.value) || 0)}
-                              className="w-9 sm:w-10 h-7 mx-auto px-0.5 py-0.5 text-center rounded bg-surface-800 border border-primary-500/40 text-primary-300 text-xs font-bold focus:border-primary-400 focus:outline-none"
+                              className="w-16 sm:w-18 h-7.5 mx-auto px-1 py-0.5 text-center rounded-lg bg-surface-800 border border-primary-500/50 text-primary-300 text-xs font-bold tabular-nums [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none focus:border-primary-400 focus:ring-1 focus:ring-primary-500/50 focus:outline-none"
                             />
                           )}
                         </td>
@@ -1932,7 +2067,7 @@ ${profitSection}
                               onFocus={e => e.target.select()}
                               onClick={e => (e.target as HTMLInputElement).select()}
                               onChange={e => handleUpdateItem(item.product_id, 'unsold_qty', e.target.value === '' ? 0 : parseInt(e.target.value) || 0)}
-                              className="w-10 sm:w-11 h-7 mx-auto px-0.5 py-0.5 text-center rounded bg-surface-800 border border-surface-600 text-surface-100 text-xs font-bold focus:border-surface-400 focus:outline-none"
+                              className="w-16 sm:w-18 h-7.5 mx-auto px-1 py-0.5 text-center rounded-lg bg-surface-800 border border-surface-600 text-surface-100 text-xs font-bold tabular-nums [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none focus:border-primary-500 focus:ring-1 focus:ring-primary-500/50 focus:outline-none"
                             />
                           )}
                         </td>
@@ -1949,7 +2084,7 @@ ${profitSection}
                               onFocus={e => e.target.select()}
                               onClick={e => (e.target as HTMLInputElement).select()}
                               onChange={e => handleUpdateItem(item.product_id, 'spoilage_qty', e.target.value === '' ? 0 : parseInt(e.target.value) || 0)}
-                              className="w-9 sm:w-10 h-7 mx-auto px-0.5 py-0.5 text-center rounded bg-surface-800 border border-danger-500/40 text-danger-300 text-xs font-bold focus:border-danger-400 focus:outline-none"
+                              className="w-16 sm:w-18 h-7.5 mx-auto px-1 py-0.5 text-center rounded-lg bg-surface-800 border border-danger-500/50 text-danger-300 text-xs font-bold tabular-nums [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none focus:border-danger-400 focus:ring-1 focus:ring-danger-500/50 focus:outline-none"
                             />
                           )}
                         </td>
@@ -1970,7 +2105,7 @@ ${profitSection}
                         {/* Total: Revenue (top) & Profit (bottom) */}
                         <td className="px-1 py-2 sm:py-2.5 text-right text-xs whitespace-nowrap">
                           <div className="font-bold text-surface-200">{formatCurrency(item.actual_revenue)}</div>
-                          <div className="text-[10px] text-emerald-400 font-semibold leading-tight">+{formatCurrency(item.gross_profit)}</div>
+                          {!isCashier && <div className="text-[10px] text-emerald-400 font-semibold leading-tight">+{formatCurrency(item.gross_profit)}</div>}
                         </td>
                       </tr>
                     );
@@ -1982,31 +2117,31 @@ ${profitSection}
               <table className="w-full text-left border-collapse whitespace-nowrap">
                 <thead className="sticky top-0 bg-surface-900 border-b border-surface-700/60 z-20 shadow-sm">
                   <tr>
-                    <th className="px-2 py-1.5 text-[11px] font-bold text-surface-300 uppercase tracking-wider text-left min-w-[85px]">
+                    <th className="px-2 py-1.5 text-[11px] font-bold text-surface-300 uppercase tracking-wider text-left min-w-[120px] sm:min-w-[150px]">
                       PRODUCT
                     </th>
-                    <th className="px-0.5 py-1.5 text-[11px] font-bold text-yellow-400 uppercase tracking-wider text-center min-w-[36px]" title="Natirang stocks mula kahapon (Yesterday's unsold)">
+                    <th className="px-1 py-1.5 text-[11px] font-bold text-yellow-400 uppercase tracking-wider text-center min-w-[84px] sm:min-w-[94px]" title="Leftover stock from yesterday">
                       PREV
                     </th>
-                    <th className="px-0.5 py-1.5 text-[11px] font-bold text-primary-300 uppercase tracking-wider text-center min-w-[38px]" title="Inorder / Dumating na Restock">
+                    <th className="px-1 py-1.5 text-[11px] font-bold text-primary-300 uppercase tracking-wider text-center min-w-[84px] sm:min-w-[94px]" title="Restocked quantity">
                       ORD
                     </th>
-                    <th className="px-0.5 py-1.5 text-[11px] font-bold text-surface-100 uppercase tracking-wider text-center min-w-[40px]" title="Total Prepared = Prev + Ordered">
+                    <th className="px-1 py-1.5 text-[11px] font-bold text-surface-100 uppercase tracking-wider text-center min-w-[84px] sm:min-w-[94px]" title="Total Prepared = Prev + Ordered">
                       PREP
                     </th>
-                    <th className="px-0.5 py-1.5 text-[11px] font-bold text-primary-400 uppercase tracking-wider text-center min-w-[38px]" title="Nabili mula sa POS">
+                    <th className="px-1 py-1.5 text-[11px] font-bold text-primary-400 uppercase tracking-wider text-center min-w-[84px] sm:min-w-[94px]" title="Sold via POS checkout">
                       SOLD
                     </th>
-                    <th className="px-0.5 py-1.5 text-[11px] font-bold text-surface-200 uppercase tracking-wider text-center bg-surface-800/40 min-w-[42px]" title="Kasalukuyang natirang stock">
+                    <th className="px-1 py-1.5 text-[11px] font-bold text-surface-200 uppercase tracking-wider text-center bg-surface-800/40 min-w-[88px] sm:min-w-[98px]" title="Remaining unsold stock">
                       REMAIN
                     </th>
-                    <th className="px-0.5 py-1.5 text-[11px] font-bold text-danger-300 uppercase tracking-wider text-center bg-danger-950/20 min-w-[38px]" title="Tapon o Spoilage/Waste">
+                    <th className="px-1 py-1.5 text-[11px] font-bold text-danger-300 uppercase tracking-wider text-center bg-danger-950/20 min-w-[84px] sm:min-w-[94px]" title="Spoiled or waste stock">
                       SPOIL
                     </th>
-                    <th className="px-0.5 py-1.5 text-[10px] font-bold text-surface-300 uppercase tracking-wider text-center min-w-[28px]" title="Discrepancy / Kulang o Sobra">
+                    <th className="px-1 py-1.5 text-[10px] font-bold text-surface-300 uppercase tracking-wider text-center min-w-[46px] sm:min-w-[54px]" title="Discrepancy (Over / Short)">
                       DISC
                     </th>
-                    <th className="px-1.5 py-1.5 text-[11px] font-bold text-surface-300 uppercase tracking-wider text-right min-w-[50px]" title="Benta (Revenue) at Tubo (Gross Profit)">
+                    <th className="px-2 py-1.5 text-[11px] font-bold text-surface-300 uppercase tracking-wider text-right min-w-[65px] sm:min-w-[80px]" title="Sales Revenue and Gross Profit">
                       TOTAL
                     </th>
                   </tr>
@@ -2015,7 +2150,7 @@ ${profitSection}
                   {paginatedItems.map(item => {
                     const isLocked = closing.status === 'FINALIZED';
                     const unit = item.unit ?? 'kg';
-                    const isItemWeight = item.sell_by_weight || unit === 'kg';
+                    const isItemWeight = item.sell_by_weight || unit === 'kg' || unit === 'g' || item.product_name?.toLowerCase().includes('per kilo');
                     const isPriceEdit = priceEditId === item.product_id;
                     const stepVal = isItemWeight ? "0.001" : "1";
 
@@ -2037,7 +2172,7 @@ ${profitSection}
                                     if (e.key === 'Escape') setPriceEditId(null);
                                   }}
                                   onBlur={() => handleUpdateItemPrice(item.product_id, parseFloat(priceEditVal) || 0)}
-                                  className="w-14 text-center py-0.2 rounded bg-surface-700 border border-amber-500/60 text-amber-300 text-[10px] font-bold focus:outline-none"
+                                  className="w-20 text-center py-0.5 px-1 rounded bg-surface-700 border border-amber-500/60 text-amber-300 text-xs font-bold tabular-nums focus:outline-none"
                                 />
                               ) : (
                                 <button
@@ -2045,11 +2180,11 @@ ${profitSection}
                                   className="text-amber-400 font-bold hover:underline cursor-pointer"
                                   title="Click to edit selling price"
                                 >
-                                  {formatCurrency(item.selling_price)}/{unit} ✏️
+                                  {formatCurrency(item.selling_price)}/{unit === 'sako' ? 'sack' : unit}
                                 </button>
                               )
                             ) : (
-                              <span className="text-amber-400 font-bold">{formatCurrency(item.selling_price)}/{unit}</span>
+                              <span className="text-amber-400 font-bold">{formatCurrency(item.selling_price)}/{unit === 'sako' ? 'sack' : unit}</span>
                             )}
                           </div>
                         </td>
@@ -2062,11 +2197,11 @@ ${profitSection}
                             <input
                               type="number" min="0" step={stepVal}
                               value={Number(item.prev_stock) === 0 ? '' : safeQty(item.prev_stock, isItemWeight)}
-                              placeholder="0"
+                              placeholder={isItemWeight ? "0.00" : "0"}
                               onFocus={e => e.target.select()}
                               onClick={e => (e.target as HTMLInputElement).select()}
                               onChange={e => handleUpdateItem(item.product_id, 'prev_stock', e.target.value)}
-                              className="w-10 sm:w-11 h-7 mx-auto px-0.5 py-0.5 text-center rounded bg-surface-800 border border-yellow-500/40 text-yellow-300 text-xs font-bold focus:border-yellow-400 focus:outline-none"
+                              className="w-20 sm:w-22 h-7.5 mx-auto px-1 py-0.5 text-center rounded-lg bg-surface-800 border border-yellow-500/50 text-yellow-300 text-xs font-bold tabular-nums [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none focus:border-yellow-400 focus:ring-1 focus:ring-yellow-500/50 focus:outline-none"
                             />
                           )}
                         </td>
@@ -2079,11 +2214,11 @@ ${profitSection}
                             <input
                               type="number" min="0" step={stepVal}
                               value={Number(item.received_qty) === 0 ? '' : safeQty(item.received_qty, isItemWeight)}
-                              placeholder="0"
+                              placeholder={isItemWeight ? "0.00" : "0"}
                               onFocus={e => e.target.select()}
                               onClick={e => (e.target as HTMLInputElement).select()}
                               onChange={e => handleUpdateItem(item.product_id, 'received_qty', e.target.value)}
-                              className="w-11 sm:w-12 h-7 mx-auto px-0.5 py-0.5 text-center rounded bg-surface-800 border border-primary-500/40 text-primary-300 text-xs font-bold focus:border-primary-400 focus:outline-none"
+                              className="w-20 sm:w-22 h-7.5 mx-auto px-1 py-0.5 text-center rounded-lg bg-surface-800 border border-primary-500/50 text-primary-300 text-xs font-bold tabular-nums [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none focus:border-primary-400 focus:ring-1 focus:ring-primary-500/50 focus:outline-none"
                             />
                           )}
                         </td>
@@ -2096,11 +2231,11 @@ ${profitSection}
                             <input
                               type="number" min="0" step={stepVal}
                               value={Number(item.prepared_qty) === 0 ? '' : safeQty(item.prepared_qty, isItemWeight)}
-                              placeholder="0"
+                              placeholder={isItemWeight ? "0.00" : "0"}
                               onFocus={e => e.target.select()}
                               onClick={e => (e.target as HTMLInputElement).select()}
                               onChange={e => handleUpdateItem(item.product_id, 'prepared_qty', e.target.value)}
-                              className="w-11 sm:w-12 h-7 mx-auto px-0.5 py-0.5 text-center rounded bg-surface-800 border border-surface-600 text-surface-100 text-xs font-bold focus:border-surface-400 focus:outline-none"
+                              className="w-20 sm:w-22 h-7.5 mx-auto px-1 py-0.5 text-center rounded-lg bg-surface-800 border border-surface-600 text-surface-100 text-xs font-bold tabular-nums [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none focus:border-surface-400 focus:ring-1 focus:ring-surface-400/50 focus:outline-none"
                             />
                           )}
                         </td>
@@ -2113,11 +2248,11 @@ ${profitSection}
                             <input
                               type="number" min="0" step={stepVal}
                               value={Number(item.sold_qty) === 0 ? '' : safeQty(item.sold_qty, isItemWeight)}
-                              placeholder="0"
+                              placeholder={isItemWeight ? "0.00" : "0"}
                               onFocus={e => e.target.select()}
                               onClick={e => (e.target as HTMLInputElement).select()}
                               onChange={e => handleUpdateItem(item.product_id, 'sold_qty', e.target.value)}
-                              className="w-11 sm:w-12 h-7 mx-auto px-0.5 py-0.5 text-center rounded bg-surface-800 border border-primary-500/40 text-primary-300 text-xs font-bold focus:border-primary-400 focus:outline-none"
+                              className="w-20 sm:w-22 h-7.5 mx-auto px-1 py-0.5 text-center rounded-lg bg-surface-800 border border-primary-500/50 text-primary-300 text-xs font-bold tabular-nums [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none focus:border-primary-400 focus:ring-1 focus:ring-primary-500/50 focus:outline-none"
                             />
                           )}
                         </td>
@@ -2130,11 +2265,11 @@ ${profitSection}
                             <input
                               type="number" min="0" step={stepVal}
                               value={Number(item.unsold_qty) === 0 ? '' : safeQty(item.unsold_qty, isItemWeight)}
-                              placeholder="0"
+                              placeholder={isItemWeight ? "0.00" : "0"}
                               onFocus={e => e.target.select()}
                               onClick={e => (e.target as HTMLInputElement).select()}
                               onChange={e => handleUpdateItem(item.product_id, 'unsold_qty', e.target.value)}
-                              className="w-11 sm:w-12 h-7 mx-auto px-0.5 py-0.5 text-center rounded bg-surface-800 border border-surface-600 text-surface-100 text-xs font-bold focus:border-surface-400 focus:outline-none"
+                              className="w-20 sm:w-22 h-7.5 mx-auto px-1 py-0.5 text-center rounded-lg bg-surface-800 border border-surface-600 text-surface-100 text-xs font-bold tabular-nums [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none focus:border-primary-500 focus:ring-1 focus:ring-primary-500/50 focus:outline-none"
                             />
                           )}
                         </td>
@@ -2147,11 +2282,11 @@ ${profitSection}
                             <input
                               type="number" min="0" step={stepVal}
                               value={Number(item.spoilage_qty) === 0 ? '' : safeQty(item.spoilage_qty, isItemWeight)}
-                              placeholder="0"
+                              placeholder={isItemWeight ? "0.00" : "0"}
                               onFocus={e => e.target.select()}
                               onClick={e => (e.target as HTMLInputElement).select()}
                               onChange={e => handleUpdateItem(item.product_id, 'spoilage_qty', e.target.value)}
-                              className="w-11 sm:w-12 h-7 mx-auto px-0.5 py-0.5 text-center rounded bg-surface-800 border border-danger-500/40 text-danger-300 text-xs font-bold focus:border-danger-400 focus:outline-none"
+                              className="w-20 sm:w-22 h-7.5 mx-auto px-1 py-0.5 text-center rounded-lg bg-surface-800 border border-danger-500/50 text-danger-300 text-xs font-bold tabular-nums [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none focus:border-danger-400 focus:ring-1 focus:ring-danger-500/50 focus:outline-none"
                             />
                           )}
                         </td>
@@ -2172,7 +2307,7 @@ ${profitSection}
                         {/* Total: Revenue (top) & Profit (bottom) */}
                         <td className="px-1 py-2 sm:py-2.5 text-right text-xs whitespace-nowrap">
                           <div className="font-bold text-surface-200">{formatCurrency(item.actual_revenue)}</div>
-                          <div className="text-[10px] text-emerald-400 font-semibold leading-tight">+{formatCurrency(item.gross_profit)}</div>
+                          {!isCashier && <div className="text-[10px] text-emerald-400 font-semibold leading-tight">+{formatCurrency(item.gross_profit)}</div>}
                         </td>
                       </tr>
                     );
@@ -2184,31 +2319,31 @@ ${profitSection}
               <table className="w-full text-left border-collapse whitespace-nowrap">
                 <thead className="sticky top-0 bg-surface-900 border-b border-surface-700/60 z-20 shadow-sm">
                   <tr>
-                    <th className="px-2 py-1.5 text-[11px] font-bold text-surface-300 uppercase tracking-wider text-left min-w-[85px]">
+                    <th className="px-2 py-1.5 text-[11px] font-bold text-surface-300 uppercase tracking-wider text-left min-w-[110px] sm:min-w-[140px]">
                       PRODUCT
                     </th>
-                    <th className="px-0.5 py-1.5 text-[11px] font-bold text-yellow-400 uppercase tracking-wider text-center min-w-[34px]" title="Natirang stocks mula kahapon (Yesterday's unsold)">
+                    <th className="px-1 py-1.5 text-[11px] font-bold text-yellow-400 uppercase tracking-wider text-center min-w-[62px] sm:min-w-[72px]" title="Leftover stock from yesterday">
                       PREV
                     </th>
-                    <th className="px-0.5 py-1.5 text-[11px] font-bold text-primary-300 uppercase tracking-wider text-center min-w-[36px]" title="Inorder / Dumating na Restock">
+                    <th className="px-1 py-1.5 text-[11px] font-bold text-primary-300 uppercase tracking-wider text-center min-w-[62px] sm:min-w-[72px]" title="Restocked quantity">
                       ORD
                     </th>
-                    <th className="px-0.5 py-1.5 text-[11px] font-bold text-surface-100 uppercase tracking-wider text-center min-w-[38px]" title="Total Prepared = Prev + Ordered">
+                    <th className="px-1 py-1.5 text-[11px] font-bold text-surface-100 uppercase tracking-wider text-center min-w-[62px] sm:min-w-[72px]" title="Total Prepared = Prev + Ordered">
                       PREP
                     </th>
-                    <th className="px-0.5 py-1.5 text-[11px] font-bold text-primary-400 uppercase tracking-wider text-center min-w-[36px]" title="Nabili mula sa POS">
+                    <th className="px-1 py-1.5 text-[11px] font-bold text-primary-400 uppercase tracking-wider text-center min-w-[62px] sm:min-w-[72px]" title="Sold via POS checkout">
                       SOLD
                     </th>
-                    <th className="px-0.5 py-1.5 text-[11px] font-bold text-surface-200 uppercase tracking-wider text-center bg-surface-800/40 min-w-[38px]" title="Kasalukuyang natirang stock">
+                    <th className="px-1 py-1.5 text-[11px] font-bold text-surface-200 uppercase tracking-wider text-center bg-surface-800/40 min-w-[66px] sm:min-w-[76px]" title="Remaining unsold stock">
                       REMAIN
                     </th>
-                    <th className="px-0.5 py-1.5 text-[11px] font-bold text-danger-300 uppercase tracking-wider text-center bg-danger-950/20 min-w-[36px]" title="Tapon, expired, o damage">
+                    <th className="px-1 py-1.5 text-[11px] font-bold text-danger-300 uppercase tracking-wider text-center bg-danger-950/20 min-w-[62px] sm:min-w-[72px]" title="Spoiled, expired, or damaged">
                       SPOIL
                     </th>
-                    <th className="px-0.5 py-1.5 text-[10px] font-bold text-surface-300 uppercase tracking-wider text-center min-w-[26px]" title="Discrepancy / Kulang o Sobra">
+                    <th className="px-1 py-1.5 text-[10px] font-bold text-surface-300 uppercase tracking-wider text-center min-w-[46px] sm:min-w-[54px]" title="Discrepancy (Over / Short)">
                       DISC
                     </th>
-                    <th className="px-1.5 py-1.5 text-[11px] font-bold text-surface-300 uppercase tracking-wider text-right min-w-[48px]" title="Benta (Revenue) at Tubo (Gross Profit)">
+                    <th className="px-2 py-1.5 text-[11px] font-bold text-surface-300 uppercase tracking-wider text-right min-w-[65px] sm:min-w-[80px]" title="Sales Revenue and Gross Profit">
                       TOTAL
                     </th>
                   </tr>
@@ -2238,7 +2373,7 @@ ${profitSection}
                               onFocus={e => e.target.select()}
                               onClick={e => (e.target as HTMLInputElement).select()}
                               onChange={e => handleUpdateItem(item.product_id, 'prev_stock', e.target.value === '' ? 0 : parseInt(e.target.value) || 0)}
-                              className="w-9 sm:w-10 h-7 mx-auto px-0.5 py-0.5 text-center rounded bg-surface-800 border border-yellow-500/40 text-yellow-300 text-xs font-bold focus:border-yellow-400 focus:outline-none"
+                              className="w-16 sm:w-18 h-7.5 mx-auto px-1 py-0.5 text-center rounded-lg bg-surface-800 border border-yellow-500/50 text-yellow-300 text-xs font-bold tabular-nums [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none focus:border-yellow-400 focus:ring-1 focus:ring-yellow-500/50 focus:outline-none"
                             />
                           )}
                         </td>
@@ -2255,7 +2390,7 @@ ${profitSection}
                               onFocus={e => e.target.select()}
                               onClick={e => (e.target as HTMLInputElement).select()}
                               onChange={e => handleUpdateItem(item.product_id, 'received_qty', e.target.value === '' ? 0 : parseInt(e.target.value) || 0)}
-                              className="w-10 sm:w-11 h-7 mx-auto px-0.5 py-0.5 text-center rounded bg-surface-800 border border-primary-500/40 text-primary-300 text-xs font-bold focus:border-primary-400 focus:outline-none"
+                              className="w-16 sm:w-18 h-7.5 mx-auto px-1 py-0.5 text-center rounded-lg bg-surface-800 border border-primary-500/50 text-primary-300 text-xs font-bold tabular-nums [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none focus:border-primary-400 focus:ring-1 focus:ring-primary-500/50 focus:outline-none"
                             />
                           )}
                         </td>
@@ -2272,7 +2407,7 @@ ${profitSection}
                               onFocus={e => e.target.select()}
                               onClick={e => (e.target as HTMLInputElement).select()}
                               onChange={e => handleUpdateItem(item.product_id, 'prepared_qty', e.target.value === '' ? 0 : parseInt(e.target.value) || 0)}
-                              className="w-10 sm:w-11 h-7 mx-auto px-0.5 py-0.5 text-center rounded bg-surface-800 border border-surface-600 text-surface-100 text-xs font-bold focus:border-surface-400 focus:outline-none"
+                              className="w-16 sm:w-18 h-7.5 mx-auto px-1 py-0.5 text-center rounded-lg bg-surface-800 border border-surface-600 text-surface-100 text-xs font-bold tabular-nums [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none focus:border-surface-400 focus:ring-1 focus:ring-surface-400/50 focus:outline-none"
                             />
                           )}
                         </td>
@@ -2289,7 +2424,7 @@ ${profitSection}
                               onFocus={e => e.target.select()}
                               onClick={e => (e.target as HTMLInputElement).select()}
                               onChange={e => handleUpdateItem(item.product_id, 'sold_qty', e.target.value === '' ? 0 : parseInt(e.target.value) || 0)}
-                              className="w-10 sm:w-11 h-7 mx-auto px-0.5 py-0.5 text-center rounded bg-surface-800 border border-primary-500/40 text-primary-300 text-xs font-bold focus:border-primary-400 focus:outline-none"
+                              className="w-16 sm:w-18 h-7.5 mx-auto px-1 py-0.5 text-center rounded-lg bg-surface-800 border border-primary-500/50 text-primary-300 text-xs font-bold tabular-nums [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none focus:border-primary-400 focus:ring-1 focus:ring-primary-500/50 focus:outline-none"
                             />
                           )}
                         </td>
@@ -2306,7 +2441,7 @@ ${profitSection}
                               onFocus={e => e.target.select()}
                               onClick={e => (e.target as HTMLInputElement).select()}
                               onChange={e => handleUpdateItem(item.product_id, 'unsold_qty', e.target.value === '' ? 0 : parseInt(e.target.value) || 0)}
-                              className="w-10 sm:w-11 h-7 mx-auto px-0.5 py-0.5 text-center rounded bg-surface-800 border border-surface-600 text-surface-100 text-xs font-bold focus:border-surface-400 focus:outline-none"
+                              className="w-16 sm:w-18 h-7.5 mx-auto px-1 py-0.5 text-center rounded-lg bg-surface-800 border border-surface-600 text-surface-100 text-xs font-bold tabular-nums [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none focus:border-primary-500 focus:ring-1 focus:ring-primary-500/50 focus:outline-none"
                             />
                           )}
                         </td>
@@ -2324,7 +2459,7 @@ ${profitSection}
                                 onFocus={e => e.target.select()}
                                 onClick={e => (e.target as HTMLInputElement).select()}
                                 onChange={e => handleUpdateItem(item.product_id, 'spoilage_qty', e.target.value === '' ? 0 : parseInt(e.target.value) || 0)}
-                                className="w-10 sm:w-11 h-7 mx-auto px-0.5 py-0.5 text-center rounded bg-surface-800 border border-danger-500/40 text-danger-300 text-xs font-bold focus:border-danger-400 focus:outline-none"
+                                className="w-16 sm:w-18 h-7.5 mx-auto px-1 py-0.5 text-center rounded-lg bg-surface-800 border border-danger-500/50 text-danger-300 text-xs font-bold tabular-nums [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none focus:border-danger-400 focus:ring-1 focus:ring-danger-500/50 focus:outline-none"
                               />
                             )
                           ) : (
@@ -2348,7 +2483,7 @@ ${profitSection}
                         {/* Total: Revenue (top) & Profit (bottom) */}
                         <td className="px-1 py-2 sm:py-2.5 text-right text-xs whitespace-nowrap">
                           <div className="font-bold text-surface-200">{formatCurrency(item.actual_revenue)}</div>
-                          <div className="text-[10px] text-emerald-400 font-semibold leading-tight">+{formatCurrency(item.gross_profit)}</div>
+                          {!isCashier && <div className="text-[10px] text-emerald-400 font-semibold leading-tight">+{formatCurrency(item.gross_profit)}</div>}
                         </td>
                       </tr>
                     );
@@ -2381,8 +2516,8 @@ ${profitSection}
               {customItemsRevenue > 0 && (
                 <>
                   <span className="text-surface-600">•</span>
-                  <span className="text-primary-300/80" title="Kita mula sa Custom / Open Items (hindi naka-track per product)">
-                    ⚡ Custom: <strong className="text-primary-300">{formatCurrency(customItemsRevenue)}</strong>
+                  <span className="text-primary-300/80" title="Revenue from Custom / Open Items">
+                    Custom: <strong className="text-primary-300">{formatCurrency(customItemsRevenue)}</strong>
                   </span>
                 </>
               )}
@@ -2431,9 +2566,11 @@ ${profitSection}
           </div>
         )}
       </div>
+        </>
+      )}
 
       {/* ============================================================
-          Modal 1: Bilangan ng Kaha (Denomination Counter Modal)
+          Modal 1: Cash Denomination Counter Modal
           ============================================================ */}
       {isDenominationModalOpen && closing && (
         <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-2.5 sm:p-4 animate-fade-in">
@@ -2441,13 +2578,17 @@ ${profitSection}
             {/* Modal Header */}
             <div className="px-4 py-3 bg-surface-950/80 border-b border-surface-800 flex items-center justify-between shrink-0">
               <div className="flex items-center gap-2 min-w-0">
-                <span className="text-xl">💵</span>
+                <div className="w-8 h-8 rounded-lg bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 flex items-center justify-center shrink-0">
+                  <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 9V7a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2m2 4h10a2 2 0 002-2v-6a2 2 0 00-2-2H9a2 2 0 00-2 2v6a2 2 0 002 2zm7-5a2 2 0 11-4 0 2 2 0 014 0z" />
+                  </svg>
+                </div>
                 <div>
                   <h3 className="text-sm sm:text-base font-extrabold text-surface-100 flex items-center gap-1.5">
-                    Bilangan ng Kaha <span className="text-[10px] font-bold text-emerald-400 bg-emerald-950/60 border border-emerald-500/30 px-2 py-0.5 rounded-full">Cash Counter</span>
+                    Cash Denominations <span className="text-[10px] font-bold text-emerald-400 bg-emerald-950/60 border border-emerald-500/30 px-2 py-0.5 rounded-full">Cash Counter</span>
                   </h3>
                   <p className="text-[11px] text-surface-400">
-                    I-enter ang piraso ng bawat papel at barya para sa mabilis na pagbilang
+                    Enter the count of each bill and coin for quick drawer counting
                   </p>
                 </div>
               </div>
@@ -2456,7 +2597,7 @@ ${profitSection}
                 onClick={() => setIsDenominationModalOpen(false)}
                 className="w-8 h-8 rounded-full bg-surface-800 hover:bg-surface-700 text-surface-400 hover:text-surface-100 flex items-center justify-center text-sm transition-colors cursor-pointer shrink-0"
               >
-                ✕
+                <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" /></svg>
               </button>
             </div>
 
@@ -2465,7 +2606,7 @@ ${profitSection}
               {/* Paper Bills Section */}
               <div>
                 <p className="text-[11px] font-bold text-surface-400 uppercase tracking-wider mb-2 flex items-center gap-1">
-                  <span>💴</span> Perang Papel (Bills)
+                  Banknotes & Paper Bills
                 </p>
                 <div className="space-y-1.5">
                   {[
@@ -2523,7 +2664,7 @@ ${profitSection}
                             type="button"
                             onClick={() => setDenominations(p => ({ ...p, [bill.key]: (Number(p[bill.key]) || 0) + 5 }))}
                             className="px-1.5 h-7 rounded-lg bg-surface-800 hover:bg-surface-700 text-surface-400 hover:text-surface-200 text-[10px] font-bold border border-surface-700 transition-colors cursor-pointer shrink-0"
-                            title="Magdagdag ng 5 piraso"
+                            title="Add 5 bills"
                           >
                             +5
                           </button>
@@ -2542,7 +2683,7 @@ ${profitSection}
               {/* Coins Section */}
               <div className="pt-2 border-t border-surface-800">
                 <p className="text-[11px] font-bold text-surface-400 uppercase tracking-wider mb-2 flex items-center gap-1">
-                  <span>🪙</span> Barya (Coins)
+                  Coins & Loose Change
                 </p>
                 <div className="grid grid-cols-2 gap-1.5">
                   {[
@@ -2586,8 +2727,8 @@ ${profitSection}
                 {/* Loose Coins / Centavos Direct Input */}
                 <div className="mt-2 p-2 rounded-xl bg-surface-800/70 border border-surface-700/60 flex items-center justify-between gap-2">
                   <div className="min-w-0">
-                    <p className="text-xs font-bold text-surface-200">Iba pang barya / Sentimo (₱)</p>
-                    <p className="text-[10px] text-surface-400">Hal. 25¢ barya o kabuuang barya na binilang</p>
+                    <p className="text-xs font-bold text-surface-200">Other Loose Coins / Centavos (₱)</p>
+                    <p className="text-[10px] text-surface-400">E.g., 25¢ coins or total counted coins</p>
                   </div>
                   <div className="flex items-center gap-1">
                     <span className="text-xs font-bold text-surface-400">₱</span>
@@ -2616,7 +2757,7 @@ ${profitSection}
               <div className="flex items-center justify-between p-2.5 rounded-xl bg-surface-900 border border-surface-700">
                 <div>
                   <span className="text-[10px] font-bold text-surface-400 uppercase tracking-wider block">
-                    Kabuuang Pera sa Kaha
+                    Total Cash in Drawer
                   </span>
                   <span className="text-lg sm:text-xl font-black text-emerald-400">
                     {formatCurrency(denomTotal)}
@@ -2624,19 +2765,19 @@ ${profitSection}
                 </div>
                 <div className="text-right">
                   <span className="text-[10px] font-bold text-surface-400 uppercase tracking-wider block">
-                    Inaasahan: {formatCurrency(closing.expected_cash_on_hand || 0)}
+                    Expected: {formatCurrency(closing.expected_cash_on_hand || 0)}
                   </span>
                   {denomTotal === (closing.expected_cash_on_hand || 0) ? (
                     <span className="inline-block mt-0.5 px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
-                      ✓ Tugma sa Kaha
+                      Balanced with Drawer
                     </span>
                   ) : denomTotal > (closing.expected_cash_on_hand || 0) ? (
                     <span className="inline-block mt-0.5 px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-primary-500/20 text-primary-400 border border-primary-500/30">
-                      +{formatCurrency(denomTotal - (closing.expected_cash_on_hand || 0))} Sobra
+                      +{formatCurrency(denomTotal - (closing.expected_cash_on_hand || 0))} Over
                     </span>
                   ) : (
                     <span className="inline-block mt-0.5 px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-danger-500/20 text-danger-400 border border-danger-500/30">
-                      -{formatCurrency((closing.expected_cash_on_hand || 0) - denomTotal)} Kulang
+                      -{formatCurrency((closing.expected_cash_on_hand || 0) - denomTotal)} Short
                     </span>
                   )}
                 </div>
@@ -2649,14 +2790,14 @@ ${profitSection}
                   onClick={handleResetDenominations}
                   className="px-3 py-2 rounded-xl bg-surface-800 hover:bg-surface-700 text-surface-300 text-xs font-bold transition-colors cursor-pointer border border-surface-700 shrink-0"
                 >
-                  ↺ I-clear
+                  ↺ Clear
                 </button>
                 <button
                   type="button"
                   onClick={() => setIsDenominationModalOpen(false)}
                   className="px-3 py-2 rounded-xl bg-surface-800 hover:bg-surface-700 text-surface-300 text-xs font-bold transition-colors cursor-pointer border border-surface-700 shrink-0"
                 >
-                  Kanselahin
+                  Cancel
                 </button>
                 <button
                   type="button"
@@ -2664,7 +2805,7 @@ ${profitSection}
                   disabled={closing.status === 'FINALIZED'}
                   className="flex-1 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs sm:text-sm font-bold shadow-md transition-all cursor-pointer flex items-center justify-center gap-1.5 active:scale-98"
                 >
-                  <span>✓</span>
+                  <svg className="w-3.5 h-3.5 text-emerald-400" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" /></svg>
                   <span>Ilapat sa Actual Count ({formatCurrency(denomTotal)})</span>
                 </button>
               </div>
@@ -2674,7 +2815,7 @@ ${profitSection}
       )}
 
       {/* ============================================================
-          Modal: Magtala ng Gastos sa Kaha (Quick Expense Modal)
+          Modal: Record Drawer Expense Modal
           ============================================================ */}
       {isExpenseModalOpen && (
         <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 animate-fade-in no-print">
@@ -2682,13 +2823,13 @@ ${profitSection}
             {/* Modal Header */}
             <div className="px-4 py-3 bg-surface-950 border-b border-surface-800 flex items-center justify-between shrink-0">
               <div className="flex items-center gap-2">
-                <span className="text-xl">💸</span>
+                <svg className="w-5 h-5 text-rose-400" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 9V7a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2m2 4h10a2 2 0 002-2v-6a2 2 0 00-2-2H9a2 2 0 00-2 2v6a2 2 0 002 2zm7-5a2 2 0 11-4 0 2 2 0 014 0z" /></svg>
                 <div>
                   <h3 className="text-sm sm:text-base font-bold text-surface-100">
-                    {editingExpense ? 'I-edit ang Naitalang Gastos' : 'Magtala ng Gastos sa Kaha (Paid Out)'}
+                    {editingExpense ? 'Edit Recorded Expense' : '+ Record Drawer Expense (Paid Out)'}
                   </h3>
                   <p className="text-[11px] text-surface-400">
-                    Awtomatikong ibabawas sa pondo at inaasahang cash sa kaha ngayong {formatDate(selectedDate)}
+                    Automatically deducted from drawer float and expected cash for {formatDate(selectedDate)}
                   </p>
                 </div>
               </div>
@@ -2700,7 +2841,7 @@ ${profitSection}
                 }}
                 className="w-8 h-8 rounded-full bg-surface-800 hover:bg-surface-700 text-surface-400 hover:text-surface-100 flex items-center justify-center text-sm transition-colors cursor-pointer shrink-0"
               >
-                ✕
+                <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" /></svg>
               </button>
             </div>
 
@@ -2709,18 +2850,18 @@ ${profitSection}
               {/* Quick Template Chips */}
               <div>
                 <span className="text-[10px] font-bold text-surface-400 uppercase tracking-wider block mb-1.5">
-                  ⚡ Mabilisang Pindot (Quick Templates)
+                  Quick Templates
                 </span>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
                   {[
-                    { label: '🧊 Yelo', cat: 'Supplies', desc: 'Yelo (Ice)', amt: 30 },
-                    { label: '🛍️ Plastic Bags', cat: 'Supplies', desc: 'Plastic Bags / Sando', amt: 25 },
-                    { label: '🥪 Merienda', cat: 'Meals', desc: 'Merienda / Staff Meal', amt: 100 },
-                    { label: '🛵 Pamasahe', cat: 'Transportation', desc: 'Pamasahe / Delivery', amt: 50 },
-                    { label: '🪵 Uling / Gas', cat: 'Supplies', desc: 'Uling (Charcoal)', amt: 100 },
-                    { label: '📱 Paload', cat: 'Utilities', desc: 'Mobile Load / Internet', amt: 50 },
-                    { label: '🧽 Sabon / Linis', cat: 'Supplies', desc: 'Sabon & Sponge', amt: 35 },
-                    { label: '📦 Kahon / Packs', cat: 'Supplies', desc: 'Packaging Supplies', amt: 60 },
+                    { label: 'Ice (Yelo)', cat: 'Supplies', desc: 'Ice / Yelo', amt: 30 },
+                    { label: 'Plastic Bags', cat: 'Supplies', desc: 'Plastic Bags / Sando', amt: 25 },
+                    { label: 'Staff Meal', cat: 'Meals', desc: 'Staff Meal / Snacks', amt: 100 },
+                    { label: 'Transportation', cat: 'Transportation', desc: 'Fare / Delivery', amt: 50 },
+                    { label: 'Charcoal / Gas', cat: 'Supplies', desc: 'Charcoal / LPG Refill', amt: 100 },
+                    { label: 'Mobile Load', cat: 'Utilities', desc: 'Mobile Load / Internet', amt: 50 },
+                    { label: 'Cleaning Supplies', cat: 'Supplies', desc: 'Soap & Cleaning', amt: 35 },
+                    { label: 'Packaging Supplies', cat: 'Supplies', desc: 'Packaging Boxes & Cups', amt: 60 },
                   ].map(tpl => (
                     <button
                       key={tpl.desc}
@@ -2746,10 +2887,10 @@ ${profitSection}
                 </div>
               </div>
 
-              {/* Amount (Halaga) with Quick Amount Buttons */}
+              {/* Amount with Quick Amount Buttons */}
               <div className="p-3 rounded-xl bg-surface-950/70 border border-surface-800 space-y-2">
                 <label className="text-[11px] font-bold text-surface-300 uppercase tracking-wide block">
-                  Halaga ng Gastos (₱) *
+                  Expense Amount (₱) *
                 </label>
                 <div className="relative">
                   <span className="absolute left-3 top-1/2 -translate-y-1/2 text-lg font-bold text-surface-400">
@@ -2794,12 +2935,12 @@ ${profitSection}
               {/* Description (Deskripsyon) */}
               <div>
                 <label className="text-[11px] font-bold text-surface-300 uppercase tracking-wide block mb-1">
-                  Deskripsyon / Para Saan *
+                  Description / Purpose *
                 </label>
                 <input
                   type="text"
                   value={expenseForm.description}
-                  placeholder="Hal. 2 supot ng yelo, pambili ng plastic, etc."
+                  placeholder="e.g. 2 bags of ice, packaging supplies, etc."
                   onChange={e => setExpenseForm(prev => ({ ...prev, description: e.target.value }))}
                   className="w-full px-3 py-2 rounded-xl bg-surface-800 border border-surface-700 text-surface-100 text-xs font-medium focus:border-primary-500 focus:outline-none"
                 />
@@ -2808,25 +2949,25 @@ ${profitSection}
               {/* Category (Kategorya) */}
               <div>
                 <label className="text-[11px] font-bold text-surface-300 uppercase tracking-wide block mb-1">
-                  Kategorya ng Gastos
+                  Expense Category
                 </label>
                 <select
                   value={expenseForm.category}
                   onChange={e => setExpenseForm(prev => ({ ...prev, category: e.target.value }))}
                   className="w-full px-3 py-2 rounded-xl bg-surface-800 border border-surface-700 text-surface-100 text-xs font-semibold focus:border-primary-500 focus:outline-none cursor-pointer"
                 >
-                  <option value="Supplies">📦 Supplies (Packaging, plastic, yelo, etc.)</option>
-                  <option value="Meals">🥪 Meals / Merienda (Staff meal, pagkain)</option>
-                  <option value="Transportation">🛵 Transportation / Pamasahe (Gasolina, delivery)</option>
-                  <option value="Utilities">💡 Utilities (Kuryente, tubig, load, internet)</option>
-                  <option value="Rent">🏠 Rent / Upa (Stall rent, tindahan)</option>
-                  <option value="Maintenance">🔧 Maintenance / Repairs</option>
-                  <option value="Salary">👥 Sweldo / Sahod ng Tauhan</option>
-                  <option value="Other">🏷️ Iba pa (Other Expense)</option>
+                  <option value="Supplies">Supplies (Packaging, plastic, yelo, etc.)</option>
+                  <option value="Meals">Meals / Merienda (Staff meal, pagkain)</option>
+                  <option value="Transportation">Transportation / Pamasahe (Gasolina, delivery)</option>
+                  <option value="Utilities">Utilities (Kuryente, tubig, load, internet)</option>
+                  <option value="Rent">Rent / Upa (Stall rent, tindahan)</option>
+                  <option value="Maintenance">Maintenance / Repairs</option>
+                  <option value="Salary">Sweldo / Sahod ng Tauhan</option>
+                  <option value="Other">Iba pa (Other Expense)</option>
                 </select>
               </div>
 
-              {/* Source Option: Mula sa Kaha vs Sariling Bulsa */}
+              {/* Source Option: Drawer vs Pocket */}
               <div className="p-3 rounded-xl bg-surface-950/70 border border-surface-800 space-y-2">
                 <span className="text-[11px] font-bold text-surface-300 uppercase tracking-wide block">
                   Pinagkunan ng Pera (Source)
@@ -2848,7 +2989,7 @@ ${profitSection}
                     />
                     <div>
                       <p className="text-xs font-bold text-surface-100 flex items-center gap-1">
-                        <span>💵</span> Kaha / Pondo (Petty Cash)
+                        <svg className="w-3.5 h-3.5 text-emerald-400 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 9V7a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2m2 4h10a2 2 0 002-2v-6a2 2 0 00-2-2H9a2 2 0 00-2 2v6a2 2 0 002 2zm7-5a2 2 0 11-4 0 2 2 0 014 0z" /></svg> Cash Drawer (Petty Cash Float)
                       </p>
                       <p className="text-[10px] text-surface-400">
                         Ibabawas sa float / cash drawer closing
@@ -2872,10 +3013,10 @@ ${profitSection}
                     />
                     <div>
                       <p className="text-xs font-bold text-surface-100 flex items-center gap-1">
-                        <span>💼</span> Sariling Bulsa / Bank
+                        <svg className="w-3.5 h-3.5 text-sky-400 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 10h18M7 15h1m4 0h1m-7 4h12a3 3 0 003-3V8a3 3 0 00-3-3H6a3 3 0 00-3 3v8a3 3 0 003 3z" /></svg> Sariling Bulsa / Bank
                       </p>
                       <p className="text-[10px] text-surface-400">
-                        OPEX pero HINDI ibabawas sa kaha
+                        Operating expense not deducted from cash drawer
                       </p>
                     </div>
                   </label>
@@ -2894,7 +3035,7 @@ ${profitSection}
                 disabled={savingExpense}
                 className="px-3 py-2 rounded-xl bg-surface-800 hover:bg-surface-700 text-surface-300 text-xs font-bold transition-colors cursor-pointer border border-surface-700"
               >
-                Kanselahin
+                Cancel
               </button>
               <button
                 type="button"
@@ -2909,8 +3050,8 @@ ${profitSection}
                   </>
                 ) : (
                   <>
-                    <span>💾</span>
-                    <span>{editingExpense ? 'I-update ang Gastos' : 'I-save at Ibawas sa Kaha'}</span>
+                    <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7H5a2 2 0 00-2 2v9a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-3m-1 4l-3 3m0 0l-3-3m3 3V4" /></svg>
+                    <span>{editingExpense ? 'Update Expense' : 'Save & Deduct from Drawer'}</span>
                   </>
                 )}
               </button>
@@ -2928,7 +3069,7 @@ ${profitSection}
             {/* Header */}
             <div className="px-4 py-3 bg-surface-950 border-b border-surface-800 flex items-center justify-between shrink-0">
               <div className="flex items-center gap-2">
-                <span className="text-xl">🖨️</span>
+                <svg className="w-5 h-5 text-surface-400" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z" /></svg>
                 <div>
                   <h3 className="text-sm sm:text-base font-bold text-surface-100">
                     Z-Reading & Closing Slip
@@ -2943,7 +3084,7 @@ ${profitSection}
                 onClick={() => setIsPrintModalOpen(false)}
                 className="w-8 h-8 rounded-full bg-surface-800 hover:bg-surface-700 text-surface-400 hover:text-surface-100 flex items-center justify-center text-sm transition-colors cursor-pointer shrink-0"
               >
-                ✕
+                <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" /></svg>
               </button>
             </div>
 
@@ -2967,7 +3108,7 @@ ${profitSection}
                   <p className="text-[10px]">Petsa: {formatDate(closing.date)}</p>
                   <p className="text-[9px]">Na-print: {formatDateTime(new Date().toISOString())}</p>
                   <span className="inline-block mt-1 px-2 py-0.5 rounded text-[9px] font-bold border border-black uppercase">
-                    {closing.status === 'FINALIZED' ? 'FINALIZED (SARADO NA)' : 'DRAFT / BUKAS PA'}
+                    {closing.status === 'FINALIZED' ? 'FINALIZED' : 'DRAFT (OPEN)'}
                   </span>
                 </div>
 
@@ -2979,23 +3120,23 @@ ${profitSection}
                     <span>{formatCurrency(closing.total_revenue || 0)}</span>
                   </div>
                   <div className="flex justify-between text-[10px]">
-                    <span>  • Cash Benta:</span>
+                    <span>  • Cash Sales:</span>
                     <span>{formatCurrency((closing.cash_sales ?? closing.total_revenue) || 0)}</span>
                   </div>
                   {(closing.credit_sales || 0) > 0 && (
                     <div className="flex justify-between text-[10px]">
-                      <span>  • Pina-utang (Credit):</span>
+                      <span>  • Customer Credit (Receivable):</span>
                       <span>{formatCurrency(closing.credit_sales || 0)}</span>
                     </div>
                   )}
                   {(closing.debt_collections || 0) > 0 && (
                     <div className="flex justify-between text-[10px]">
-                      <span>  • Bayad sa Utang:</span>
+                      <span>  • Debt Collections:</span>
                       <span>+{formatCurrency(closing.debt_collections || 0)}</span>
                     </div>
                   )}
                   <div className="flex justify-between text-[10px]">
-                    <span>Nabentang Dami:</span>
+                    <span>Sold Quantity:</span>
                     <span>{closing.total_sold || 0} pcs / kg</span>
                   </div>
                 </div>
@@ -3003,53 +3144,53 @@ ${profitSection}
                 {/* Spoilage & Profit */}
                 <div className="py-1 border-b border-dashed border-black space-y-0.5 text-[11px]">
                   <div className="flex justify-between text-[10px]">
-                    <span>Puhunan (COGS):</span>
-                    <span>{formatCurrency(closing.total_cogs || 0)}</span>
+                    <span>Cost of Goods (COGS):</span>
+                    <span>{isCashier ? '••••••' : formatCurrency(closing.total_cogs || 0)}</span>
                   </div>
                   <div className="flex justify-between font-semibold">
                     <span>Gross Profit:</span>
-                    <span>{formatCurrency(closing.total_gross_profit || 0)}</span>
+                    <span>{isCashier ? '••••••' : formatCurrency(closing.total_gross_profit || 0)}</span>
                   </div>
                   <div className="flex justify-between text-[10px]">
-                    <span>Tapon/Spoilage:</span>
+                    <span>Spoilage / Waste:</span>
                     <span>-{formatCurrency(closing.total_spoilage_loss || 0)} ({closing.total_spoilage || 0} pcs)</span>
                   </div>
                   <div className="flex justify-between font-bold pt-1 border-t border-dotted border-black">
                     <span>NET SHIFT PROFIT:</span>
-                    <span>{formatCurrency(netEstimatedProfit)}</span>
+                    <span>{isCashier ? '••••••' : formatCurrency(netEstimatedProfit)}</span>
                   </div>
                 </div>
 
                 {/* Cash Drawer Balancing */}
                 <div className="py-1 border-b border-dashed border-black space-y-0.5 text-[11px]">
-                  <p className="font-bold text-[10px] uppercase">=== KAHA & BALANCING ===</p>
+                  <p className="font-bold text-[10px] uppercase">=== CASH RECONCILIATION ===</p>
                   <div className="flex justify-between text-[10px]">
-                    <span>Panimulang Pondo:</span>
+                    <span>Opening Cash Float:</span>
                     <span>{formatCurrency(closing.opening_cash || 0)}</span>
                   </div>
                   {(closing.cash_expenses || 0) > 0 && (
                     <div className="flex justify-between text-[10px]">
-                      <span>- Bawas Gastos sa Kaha:</span>
+                      <span>- Drawer Expenses:</span>
                       <span>-{formatCurrency(closing.cash_expenses || 0)}</span>
                     </div>
                   )}
                   <div className="flex justify-between text-[10px] font-semibold">
-                    <span>= Net Starting Pondo:</span>
+                    <span>= Net Starting Float:</span>
                     <span>{formatCurrency((closing.opening_cash || 0) - (closing.cash_expenses || 0))}</span>
                   </div>
                   <div className="flex justify-between text-[10px]">
-                    <span>+ Cash Benta Pumasok:</span>
+                    <span>+ Cash Sales Inflow:</span>
                     <span>+{formatCurrency((closing.cash_sales ?? closing.total_revenue) || 0)}</span>
                   </div>
                   {(closing.debt_collections || 0) > 0 && (
                     <div className="flex justify-between text-[10px]">
-                      <span>+ Bayad Utang:</span>
+                      <span>+ Debt Collections:</span>
                       <span>+{formatCurrency(closing.debt_collections || 0)}</span>
                     </div>
                   )}
                   {(closing.cash_expenses || 0) > 0 && (
                     <div className="flex justify-between text-[10px]">
-                      <span>- Gastos (OPEX):</span>
+                      <span>- Store Expenses (OPEX):</span>
                       <span>-{formatCurrency(closing.cash_expenses || 0)}</span>
                     </div>
                   )}
@@ -3064,17 +3205,17 @@ ${profitSection}
                     <span>{formatCurrency(closing.expected_cash_on_hand || 0)}</span>
                   </div>
                   <div className="flex justify-between font-bold text-xs">
-                    <span>AKTWAL NA CASH:</span>
+                    <span>ACTUAL CASH COUNT:</span>
                     <span>{formatCurrency(closing.actual_cash_on_hand || 0)}</span>
                   </div>
                   <div className="flex justify-between font-bold text-[11px] pt-0.5">
                     <span>STATUS:</span>
                     <span>
                       {(closing.cash_discrepancy ?? 0) === 0
-                        ? '✓ TUGMA / BALANSE'
+                        ? 'BALANCED'
                         : (closing.cash_discrepancy ?? 0) > 0
-                        ? `+${formatCurrency(closing.cash_discrepancy || 0)} SOBRA`
-                        : `-${formatCurrency(Math.abs(closing.cash_discrepancy || 0))} KULANG`}
+                        ? `+${formatCurrency(closing.cash_discrepancy || 0)} SURPLUS`
+                        : `-${formatCurrency(Math.abs(closing.cash_discrepancy || 0))} SHORTAGE`}
                     </span>
                   </div>
                 </div>
@@ -3082,7 +3223,7 @@ ${profitSection}
                 {/* Denomination Breakdown if Available */}
                 {closing.cash_denominations && (
                   <div className="py-1 border-b border-dashed border-black space-y-0.5 text-[10px]">
-                    <p className="font-bold uppercase">=== BILANGAN NG PERA ===</p>
+                    <p className="font-bold uppercase">=== CASH DENOMINATIONS ===</p>
                     {closing.cash_denominations.d1000 ? <div className="flex justify-between"><span>1,000 × {closing.cash_denominations.d1000}</span><span>{formatCurrency(closing.cash_denominations.d1000 * 1000)}</span></div> : null}
                     {closing.cash_denominations.d500 ? <div className="flex justify-between"><span>500 × {closing.cash_denominations.d500}</span><span>{formatCurrency(closing.cash_denominations.d500 * 500)}</span></div> : null}
                     {closing.cash_denominations.d200 ? <div className="flex justify-between"><span>200 × {closing.cash_denominations.d200}</span><span>{formatCurrency(closing.cash_denominations.d200 * 200)}</span></div> : null}
@@ -3096,7 +3237,7 @@ ${profitSection}
                 {/* Signatures */}
                 <div className="pt-3 pb-1 text-[10px] space-y-3">
                   <div>
-                    <p>Inihanda ni (Cashier):</p>
+                    <p>Prepared by (Cashier):</p>
                     <p className="border-b border-black mt-3"></p>
                   </div>
                   <div>
@@ -3119,7 +3260,7 @@ ${profitSection}
                 className="px-3 py-2 rounded-xl bg-surface-800 hover:bg-surface-700 text-sky-400 text-xs font-bold transition-colors cursor-pointer border border-surface-700 flex items-center gap-1.5"
                 title="Kopyahin para sa Messenger"
               >
-                <span>📋</span>
+                <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2" /></svg>
                 <span>Copy sa Messenger</span>
               </button>
 
@@ -3136,8 +3277,8 @@ ${profitSection}
                   onClick={() => window.print()}
                   className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs sm:text-sm font-bold shadow-md transition-all cursor-pointer flex items-center gap-1.5 active:scale-95"
                 >
-                  <span>🖨️</span>
-                  <span>I-print Ngayon</span>
+                  <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z" /></svg>
+                  <span>Print Now</span>
                 </button>
               </div>
             </div>
@@ -3169,7 +3310,7 @@ ${profitSection}
             <p className="text-[10px] mt-0.5">Petsa: {formatDate(closing.date)}</p>
             <p className="text-[9px]">Na-print: {formatDateTime(new Date().toISOString())}</p>
             <p className="text-[9px] font-bold uppercase mt-0.5">
-              Katayuan: {closing.status === 'FINALIZED' ? 'FINALIZED (SARADO NA)' : 'DRAFT / BUKAS PA'}
+              Status: {closing.status === 'FINALIZED' ? 'FINALIZED' : 'DRAFT (OPEN)'}
             </p>
           </div>
 
@@ -3181,31 +3322,31 @@ ${profitSection}
               <span className="font-bold">{formatCurrency(closing.total_revenue || 0)}</span>
             </div>
             <div className="flex justify-between text-[10px]">
-              <span>  • Cash Benta:</span>
+              <span>  • Cash Sales:</span>
               <span>{formatCurrency((closing.cash_sales ?? closing.total_revenue) || 0)}</span>
             </div>
             {(closing.credit_sales || 0) > 0 && (
               <div className="flex justify-between text-[10px]">
-                <span>  • Pina-utang (Credit):</span>
+                <span>  • Customer Credit (Receivable):</span>
                 <span>{formatCurrency(closing.credit_sales || 0)}</span>
               </div>
             )}
             {(closing.debt_collections || 0) > 0 && (
               <div className="flex justify-between text-[10px]">
-                <span>  • Bayad sa Utang:</span>
+                <span>  • Debt Collections:</span>
                 <span>+{formatCurrency(closing.debt_collections || 0)}</span>
               </div>
             )}
             <div className="flex justify-between text-[10px]">
-              <span>Nabentang Dami:</span>
-              <span>{closing.total_sold || 0} piraso / kg</span>
+              <span>Sold Quantity:</span>
+              <span>{closing.total_sold || 0} pcs / kg</span>
             </div>
           </div>
 
           {/* Profit & Spoilage */}
           <div className="pt-1 pb-1 text-xs border-b border-dashed border-black space-y-0.5">
             <div className="flex justify-between text-[10px]">
-              <span>Puhunan (COGS):</span>
+              <span>Cost of Goods (COGS):</span>
               <span>{formatCurrency(closing.total_cogs || 0)}</span>
             </div>
             <div className="flex justify-between font-semibold">
@@ -3213,7 +3354,7 @@ ${profitSection}
               <span>{formatCurrency(closing.total_gross_profit || 0)}</span>
             </div>
             <div className="flex justify-between text-[10px]">
-              <span>Tapon/Spoilage:</span>
+              <span>Spoilage / Waste:</span>
               <span>-{formatCurrency(closing.total_spoilage_loss || 0)} ({closing.total_spoilage || 0} pcs)</span>
             </div>
             <div className="flex justify-between font-bold pt-0.5 border-t border-dotted border-black">
@@ -3224,19 +3365,19 @@ ${profitSection}
 
           {/* Cash Drawer Balancing */}
           <div className="pt-1 pb-1 text-xs border-b border-dashed border-black space-y-0.5">
-            <p className="font-bold text-[10px] uppercase">=== KAHA & BALANCING ===</p>
+            <p className="font-bold text-[10px] uppercase">=== CASH RECONCILIATION ===</p>
             <div className="flex justify-between text-[10px]">
-              <span>Panimulang Pondo:</span>
+              <span>Opening Cash Float:</span>
               <span>{formatCurrency(closing.opening_cash || 0)}</span>
             </div>
             {(closing.cash_expenses || 0) > 0 && (
               <div className="flex justify-between text-[10px]">
-                <span>- Bawas Gastos sa Kaha:</span>
+                <span>- Drawer Expenses:</span>
                 <span>-{formatCurrency(closing.cash_expenses || 0)}</span>
               </div>
             )}
             <div className="flex justify-between text-[10px] font-semibold">
-              <span>= Net Starting Pondo:</span>
+              <span>= Net Starting Float:</span>
               <span>{formatCurrency((closing.opening_cash || 0) - (closing.cash_expenses || 0))}</span>
             </div>
             <div className="flex justify-between text-[10px]">
@@ -3245,13 +3386,13 @@ ${profitSection}
             </div>
             {(closing.debt_collections || 0) > 0 && (
               <div className="flex justify-between text-[10px]">
-                <span>+ Bayad Utang Pumasok:</span>
+                <span>+ Debt Collections:</span>
                 <span>+{formatCurrency(closing.debt_collections || 0)}</span>
               </div>
             )}
             {(closing.cash_expenses || 0) > 0 && (
               <div className="flex justify-between text-[10px]">
-                <span>- Gastos (OPEX):</span>
+                <span>- Store Expenses (OPEX):</span>
                 <span>-{formatCurrency(closing.cash_expenses || 0)}</span>
               </div>
             )}
@@ -3262,21 +3403,21 @@ ${profitSection}
               </div>
             )}
             <div className="flex justify-between font-semibold pt-0.5 border-t border-dotted border-black">
-              <span>Inaasahan sa Kaha:</span>
+              <span>Expected Drawer Cash:</span>
               <span>{formatCurrency(closing.expected_cash_on_hand || 0)}</span>
             </div>
             <div className="flex justify-between font-bold text-sm">
-              <span>AKTWAL NA BILANG:</span>
+              <span>ACTUAL CASH COUNT:</span>
               <span>{formatCurrency(closing.actual_cash_on_hand || 0)}</span>
             </div>
             <div className="flex justify-between font-bold text-[11px] pt-0.5">
               <span>STATUS:</span>
               <span>
                 {(closing.cash_discrepancy ?? 0) === 0
-                  ? '✓ TUGMA / BALANSE'
+                  ? 'BALANCED'
                   : (closing.cash_discrepancy ?? 0) > 0
-                  ? `+${formatCurrency(closing.cash_discrepancy || 0)} SOBRA`
-                  : `-${formatCurrency(Math.abs(closing.cash_discrepancy || 0))} KULANG`}
+                  ? `+${formatCurrency(closing.cash_discrepancy || 0)} SURPLUS`
+                  : `-${formatCurrency(Math.abs(closing.cash_discrepancy || 0))} SHORTAGE`}
               </span>
             </div>
           </div>
@@ -3284,7 +3425,7 @@ ${profitSection}
           {/* Cash Denominations Breakdown if available */}
           {closing.cash_denominations && (
             <div className="pt-1 pb-1 text-[10px] border-b border-dashed border-black space-y-0.5">
-              <p className="font-bold uppercase">=== BILANGAN NG PERA ===</p>
+              <p className="font-bold uppercase">=== CASH DENOMINATIONS ===</p>
               {closing.cash_denominations.d1000 ? <div className="flex justify-between"><span>1,000 × {closing.cash_denominations.d1000}</span><span>{formatCurrency(closing.cash_denominations.d1000 * 1000)}</span></div> : null}
               {closing.cash_denominations.d500 ? <div className="flex justify-between"><span>500 × {closing.cash_denominations.d500}</span><span>{formatCurrency(closing.cash_denominations.d500 * 500)}</span></div> : null}
               {closing.cash_denominations.d200 ? <div className="flex justify-between"><span>200 × {closing.cash_denominations.d200}</span><span>{formatCurrency(closing.cash_denominations.d200 * 200)}</span></div> : null}
@@ -3298,11 +3439,11 @@ ${profitSection}
           {/* Signatures */}
           <div className="pt-4 pb-2 text-[10px] space-y-4">
             <div>
-              <p>Inihanda ni (Cashier):</p>
+              <p>Prepared by (Cashier):</p>
               <p className="border-b border-black mt-4"></p>
             </div>
             <div>
-              <p>Inaprubahan / Na-remit kay (Owner):</p>
+              <p>Approved / Remitted to (Owner/Manager):</p>
               <p className="border-b border-black mt-4"></p>
             </div>
           </div>
@@ -3312,6 +3453,173 @@ ${profitSection}
           </div>
         </div>
       )}
+    
+      {/* Enterprise Shift Finalization & Discrepancy Reconciliation Modal */}
+      {isFinalizeModalOpen && closing && (
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 animate-fade-in">
+          <div className="bg-surface-900 border border-surface-700/80 rounded-2xl max-w-md w-full overflow-hidden shadow-2xl animate-scale-up flex flex-col">
+            {/* Header */}
+            <div className="p-4 bg-surface-950 border-b border-surface-800 flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-success-500/20 text-success-400 border border-success-500/30 flex items-center justify-center text-lg">
+                <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" /></svg>
+                </div>
+                <div>
+                  <h3 className="text-sm font-bold text-surface-100">Finalize Register Closing</h3>
+                  <p className="text-[11px] text-surface-400">Date: {formatDate(selectedDate)}</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsFinalizeModalOpen(false)}
+                className="w-7 h-7 rounded-lg text-surface-400 hover:text-surface-200 hover:bg-surface-800 flex items-center justify-center text-sm cursor-pointer"
+              >
+                <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" /></svg>
+              </button>
+            </div>
+
+            {/* Body */}
+            <div className="p-4 space-y-3.5 overflow-y-auto max-h-[75vh]">
+              {/* Cash Reconciliation Summary Card */}
+              <div className="p-3 rounded-xl bg-surface-950/80 border border-surface-800 space-y-2">
+                <span className="text-[10px] font-bold text-surface-400 uppercase tracking-wider block">
+                  Cash Reconciliation
+                </span>
+                <div className="grid grid-cols-2 gap-2 text-xs">
+                  <div className="p-2 rounded-lg bg-surface-900 border border-surface-800">
+                    <span className="text-[10px] text-surface-400 block">Expected Cash</span>
+                    <span className="font-extrabold text-surface-100 text-sm">
+                      {formatCurrency(closing.expected_cash_on_hand || 0)}
+                    </span>
+                  </div>
+                  <div className="p-2 rounded-lg bg-surface-900 border border-surface-800">
+                    <span className="text-[10px] text-surface-400 block">Actual Physical Count</span>
+                    <span className="font-extrabold text-emerald-400 text-sm">
+                      {formatCurrency(closing.actual_cash_on_hand || 0)}
+                    </span>
+                  </div>
+                </div>
+
+                {/* Discrepancy Status Banner */}
+                <div className={`p-2.5 rounded-xl border flex items-center justify-between text-xs font-bold ${
+                  (closing.cash_discrepancy ?? 0) === 0
+                    ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-300'
+                    : (closing.cash_discrepancy ?? 0) > 0
+                    ? 'bg-primary-500/15 border-primary-500/30 text-primary-300'
+                    : 'bg-rose-500/15 border-rose-500/30 text-rose-300'
+                }`}>
+                  <span className="flex items-center gap-1.5">
+                    {(closing.cash_discrepancy ?? 0) === 0 ? <svg className="w-4 h-4 text-emerald-400" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" /></svg> : <svg className="w-4 h-4 text-amber-400" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" /></svg>}
+                    <span>
+                      {(closing.cash_discrepancy ?? 0) === 0
+                        ? 'Cash Drawer is Perfectly Balanced'
+                        : (closing.cash_discrepancy ?? 0) > 0
+                        ? 'Drawer Cash Surplus (Over)'
+                        : 'Drawer Cash Shortage (Kulang)'}
+                    </span>
+                  </span>
+                  <span className="text-sm font-black">
+                    {(closing.cash_discrepancy ?? 0) === 0
+                      ? '₱0.00'
+                      : (closing.cash_discrepancy ?? 0) > 0
+                      ? `+${formatCurrency(closing.cash_discrepancy || 0)}`
+                      : formatCurrency(closing.cash_discrepancy || 0)}
+                  </span>
+                </div>
+              </div>
+
+              {/* Discrepancy Reason Prompt (when variance != 0) */}
+              {(closing.cash_discrepancy ?? 0) !== 0 && (
+                <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 space-y-2.5">
+                  <div className="flex items-center gap-1.5 text-amber-300 text-xs font-bold">
+                    <svg className="w-4 h-4 text-amber-400" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" /></svg>
+                    <span>Discrepancy Audit Requirement</span>
+                  </div>
+                  <div>
+                    <label className="text-[11px] font-semibold text-surface-300 block mb-1">
+                      Reason for Discrepancy *
+                    </label>
+                    <select
+                      value={finalizeReason}
+                      onChange={e => setFinalizeReason(e.target.value)}
+                      className="w-full py-1.5 px-2.5 rounded-lg bg-surface-900 border border-surface-700 text-surface-100 text-xs font-medium focus:border-amber-400 focus:outline-none"
+                    >
+                      <option value="CHANGE_ERROR">Incorrect change given to customer</option>
+                      <option value="SCALE_DRIFT">Scale calibration / weight shrinkage variance</option>
+                      <option value="UNRECORDED_EXPENSE">Unlogged petty cash / drawer expense</option>
+                      <option value="SPOILAGE_UNLOGGED">Damaged / spoiled goods not logged</option>
+                      <option value="VOID_RETURN_UNRECORDED">Unrecorded customer return or void</option>
+                      <option value="COUNTING_ERROR">Miscounted coins or bills in drawer</option>
+                      <option value="OTHER">Other reason (specify in note)</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="text-[11px] font-semibold text-surface-300 block mb-1">
+                      Audit Explanation Note
+                    </label>
+                    <textarea
+                      rows={2}
+                      value={finalizeNote}
+                      onChange={e => setFinalizeNote(e.target.value)}
+                      placeholder="Explain discrepancy details for the store owner / auditor..."
+                      className="w-full py-1.5 px-2.5 rounded-lg bg-surface-900 border border-surface-700 text-surface-100 text-xs placeholder-surface-500 focus:border-amber-400 focus:outline-none resize-none"
+                    />
+                  </div>
+                </div>
+              )}
+
+              {/* Staff / Auditor Verification */}
+              <div className="space-y-2 pt-1">
+                <div>
+                  <label className="text-[11px] font-semibold text-surface-300 block mb-1">
+                    Audited / Closed By
+                  </label>
+                  <input
+                    type="text"
+                    value={finalizeAuditor}
+                    onChange={e => setFinalizeAuditor(e.target.value)}
+                    placeholder="Cashier or Manager name"
+                    className="w-full py-1.5 px-2.5 rounded-lg bg-surface-900 border border-surface-700 text-surface-100 text-xs focus:border-primary-500 focus:outline-none"
+                  />
+                </div>
+
+                <label className="flex items-start gap-2 p-2.5 rounded-xl bg-surface-950/60 border border-surface-800 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={isCountVerified}
+                    onChange={e => setIsCountVerified(e.target.checked)}
+                    className="mt-0.5 rounded text-primary-500 focus:ring-0"
+                  />
+                  <span className="text-[11px] text-surface-300 leading-tight">
+                    I certify that physical inventory counts and cash on hand have been physically verified.
+                  </span>
+                </label>
+              </div>
+            </div>
+
+            {/* Footer */}
+            <div className="p-3.5 bg-surface-950 border-t border-surface-800 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setIsFinalizeModalOpen(false)}
+                className="px-3 py-1.5 rounded-lg bg-surface-800 hover:bg-surface-700 text-surface-300 text-xs font-semibold cursor-pointer transition-colors"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmFinalize}
+                disabled={saving || !isCountVerified}
+                className="px-4 py-1.5 rounded-lg bg-success-600 hover:bg-success-500 disabled:opacity-40 disabled:cursor-not-allowed text-white text-xs font-bold shadow-md cursor-pointer transition-all flex items-center gap-1.5 active:scale-95"
+              >
+                <span><svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" /></svg></span>
+                <span>{saving ? 'Finalizing...' : 'Confirm & Finalize Closing'}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
     </div>
   );
 }

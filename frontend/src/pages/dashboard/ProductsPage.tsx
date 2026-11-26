@@ -12,10 +12,11 @@ import { useAuthStore } from '../../features/security/authStore';
 import { formatCurrency } from '../../utils/currency';
 import { getTodayStr, SYSTEM_START_DATE } from '../../utils/date';
 import { exportToCSV, formatProductsForCSV } from '../../utils/csv';
-import { getCategoryIcon } from '../../types/product';
+import { CategoryIcon } from '../../components/common/CategoryIcon';
 import type { Product, Category, ProductFormData, ItemType, BusinessType, BusinessDepartment } from '../../types/product';
 import { getAllBusinessDepartments } from '../../utils/businessStorage';
 import { BusinessDepartmentModal } from '../../components/categories/BusinessDepartmentModal';
+import { BusinessFilterRibbon } from '../../components/common/BusinessFilterRibbon';
 import { getAllSuppliers } from '../../db/supplierRepository';
 import type { Supplier } from '../../types/supplier';
 import { getAllOrderItems, createOrderItem, updateOrderItem } from '../../db/orderItemRepository';
@@ -88,7 +89,6 @@ export function ProductsPage() {
   const [showForm, setShowForm] = useState(false);
   const [showImportModal, setShowImportModal] = useState(false);
   const [showBarcodeModal, setShowBarcodeModal] = useState(false);
-  const [showToolsDropdown, setShowToolsDropdown] = useState(false);
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
   const [deleteConfirm, setDeleteConfirm] = useState<Product | null>(null);
   const [searchInput, setSearchInput] = useState('');
@@ -387,108 +387,107 @@ export function ProductsPage() {
 
   return (
     <div className="flex-1 min-h-0 flex flex-col space-y-2.5 sm:space-y-3.5 animate-fade-in pb-16 lg:pb-0">
-      {/* Header Bar */}
-      <div className="flex-shrink-0 flex items-center justify-between gap-2">
-        <div className="hidden lg:block">
-          <h1 className="text-xl sm:text-2xl font-bold text-surface-50 tracking-tight">
-            {filters.item_type === 'supply' ? '📦 Supplies & Items' : filters.item_type === 'product' ? '🛒 Products Catalog' : 'Products & Supplies'}
+      {/* ── ROW 1: Standard Compact Page Header ── */}
+      <div className="flex-shrink-0 flex items-center justify-between gap-2 flex-wrap sm:flex-nowrap">
+        <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+          <h1 className="text-sm sm:text-base font-extrabold text-surface-100 tracking-tight flex items-center gap-1.5 whitespace-nowrap">
+            <svg className="w-4 h-4 text-primary-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M7 7h.01M7 3h5c.512 0 1.024.195 1.414.586l7 7a2 2 0 010 2.828l-7 7a2 2 0 01-2.828 0l-7-7A1.994 1.994 0 013 12V7a4 4 0 014-4z" />
+            </svg>
+            <span>Products & Supplies</span>
           </h1>
-          <p className="text-surface-400 mt-0.5 text-xs sm:text-sm">
-            {filters.item_type === 'supply'
-              ? 'Mga sangkap, materyales, at internal na gamit'
-              : filters.item_type === 'product'
-              ? 'Pamamahala sa mga paninda, presyo, puhunan, at margin'
-              : 'Lahat ng items — Products (ibinebenta) at Supplies (internal)'}
-          </p>
+
+          {/* Inlined Scope Tabs (All / Products / Supplies) */}
+          <div className="inline-flex items-center bg-surface-900/80 p-0.5 rounded-lg border border-surface-800/50 shrink-0">
+            {([
+              { key: undefined, label: 'All', count: pagination.total },
+              { key: 'product', label: 'Products', count: productCount },
+              { key: 'supply', label: 'Supplies', count: supplyCount },
+            ] as { key: ItemType | undefined; label: string; count: number }[]).map(tab => {
+              const isActive = filters.item_type === tab.key;
+              return (
+                <button
+                  key={tab.label}
+                  type="button"
+                  onClick={() => setFilters(f => ({ ...f, page: 1, item_type: tab.key }))}
+                  className={`px-2 py-0.5 rounded text-[10px] font-bold transition-all cursor-pointer whitespace-nowrap ${
+                    isActive
+                      ? tab.key === 'supply'
+                        ? 'bg-amber-600 text-white shadow-xs'
+                        : tab.key === 'product'
+                        ? 'bg-primary-600 text-white shadow-xs'
+                        : 'bg-surface-700 text-white shadow-xs'
+                      : 'text-surface-400 hover:text-surface-200'
+                  }`}
+                >
+                  {tab.label} ({tab.count})
+                </button>
+              );
+            })}
+          </div>
         </div>
-        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 w-full lg:w-auto justify-end relative">
-          {/* Mobile Tools Dropdown (< lg screens) */}
-          <div className="lg:hidden relative">
+
+        {/* Right Actions: Direct Enterprise Action Buttons + Primary Add CTA */}
+        <div className="flex items-center gap-1.5 shrink-0 ml-auto flex-wrap">
+          {/* Export CSV */}
+          {products.length > 0 && (
             <button
               type="button"
-              onClick={() => setShowToolsDropdown(prev => !prev)}
-              className="px-2.5 py-1.5 rounded-xl bg-surface-800 hover:bg-surface-700 text-surface-200 border border-surface-700 text-xs font-semibold flex items-center gap-1 shadow-xs cursor-pointer"
+              onClick={() => exportToCSV(formatProductsForCSV(products), `products_export_${getTodayStr()}`)}
+              className="h-7 px-2.5 rounded-lg bg-surface-850 hover:bg-surface-800 text-surface-200 border border-surface-700/60 text-[11px] font-medium transition-colors flex items-center gap-1.5 shadow-xs cursor-pointer"
+              title="Export product catalog to CSV"
             >
-              <span>⚙️</span>
-              <span>Gamit ▾</span>
-            </button>
-            {showToolsDropdown && (
-              <div
-                className="absolute right-0 top-full mt-1.5 w-48 bg-surface-850 border border-surface-700 rounded-xl shadow-2xl py-1 z-30 animate-fade-in"
-                onClick={() => setShowToolsDropdown(false)}
-              >
-                {products.length > 0 && (
-                  <button
-                    onClick={() => exportToCSV(formatProductsForCSV(products), `products_export_${getTodayStr()}`)}
-                    className="w-full text-left px-3 py-2 text-xs text-surface-200 hover:bg-surface-700/60 flex items-center gap-2 cursor-pointer"
-                  >
-                    <span>📤</span>
-                    <span>Export CSV</span>
-                  </button>
-                )}
-                <button
-                  onClick={() => setShowImportModal(true)}
-                  className="w-full text-left px-3 py-2 text-xs text-surface-200 hover:bg-surface-700/60 flex items-center gap-2 cursor-pointer"
-                >
-                  <span>📥</span>
-                  <span>Import Excel</span>
-                </button>
-                <button
-                  onClick={() => setShowBarcodeModal(true)}
-                  className="w-full text-left px-3 py-2 text-xs text-surface-200 hover:bg-surface-700/60 flex items-center gap-2 cursor-pointer"
-                >
-                  <span>🏷️</span>
-                  <span>Price Tags & Barcode</span>
-                </button>
-              </div>
-            )}
-          </div>
-
-          {/* Desktop Full Action Buttons (lg: screens) */}
-          <div className="hidden lg:flex items-center gap-1.5 sm:gap-2">
-            {products.length > 0 && (
-              <button
-                onClick={() => exportToCSV(formatProductsForCSV(products), `products_export_${getTodayStr()}`)}
-                className="px-2.5 sm:px-3.5 py-1.5 rounded-xl bg-surface-800 hover:bg-surface-700 text-surface-200 border border-surface-700 text-xs sm:text-sm font-semibold transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 shadow-xs cursor-pointer"
-              >
-                <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
-                </svg>
-                <span>Export CSV</span>
-              </button>
-            )}
-            <button
-              onClick={() => setShowImportModal(true)}
-              className="px-2.5 sm:px-3.5 py-1.5 rounded-xl bg-surface-800 hover:bg-surface-700 text-surface-200 border border-surface-700 text-xs sm:text-sm font-semibold transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 shadow-xs cursor-pointer"
-              title="Mag-import ng mga produkto mula sa Excel o CSV"
-            >
-              <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
+              <svg className="w-3.5 h-3.5 text-surface-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
               </svg>
-              <span>📥 Import Excel</span>
+              <span>Export</span>
             </button>
-            <button
-              onClick={() => setShowBarcodeModal(true)}
-              className="px-2.5 sm:px-3.5 py-1.5 rounded-xl bg-surface-800 hover:bg-surface-700 text-surface-200 border border-surface-700 text-xs sm:text-sm font-semibold transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 shadow-xs cursor-pointer"
-              title="Mag-print ng Barcode & Price Tags para sa estante o paninda"
-            >
-              <span>🏷️</span>
-              <span>Price Tags & Barcode</span>
-            </button>
-          </div>
+          )}
 
-          {/* Always Visible on Both Mobile & Desktop */}
+          {/* Import Excel */}
           <button
-            onClick={() => setShowDeptModal(true)}
-            className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl bg-surface-800 hover:bg-surface-700 text-surface-200 border border-surface-700 text-xs sm:text-sm font-semibold transition-all cursor-pointer whitespace-nowrap shadow-xs"
-            title="Magtayo ng Bagong Negosyo"
+            type="button"
+            onClick={() => setShowImportModal(true)}
+            className="h-7 px-2.5 rounded-lg bg-surface-850 hover:bg-surface-800 text-surface-200 border border-surface-700/60 text-[11px] font-medium transition-colors flex items-center gap-1.5 shadow-xs cursor-pointer"
+            title="Import products from Excel file (batch upload)"
           >
-            <span>🏢</span>
-            <span>+ Negosyo</span>
+            <svg className="w-3.5 h-3.5 text-surface-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l4-4m0 0l4 4m-4-4v12" />
+            </svg>
+            <span>Import</span>
           </button>
+
+          {/* Price Tags & Barcodes */}
           <button
+            type="button"
+            onClick={() => setShowBarcodeModal(true)}
+            className="h-7 px-2.5 rounded-lg bg-surface-850 hover:bg-surface-800 text-surface-200 border border-surface-700/60 text-[11px] font-medium transition-colors flex items-center gap-1.5 shadow-xs cursor-pointer"
+            title="Print barcode labels & price shelf tags"
+          >
+            <svg className="w-3.5 h-3.5 text-surface-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v1m6 11h2m-6 0h-2v4m0-11v3m0 0h.01M12 12h4.01M16 20h4M4 12h4m12 0h.01M5 8h2a1 1 0 001-1V5a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1zm12 0h2a1 1 0 001-1V5a1 1 0 00-1-1h-2a1 1 0 00-1 1v2a1 1 0 001 1zM5 20h2a1 1 0 001-1v-2a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1z" />
+            </svg>
+            <span>Barcodes</span>
+          </button>
+
+          {/* Business Departments */}
+          <button
+            type="button"
+            onClick={() => setShowDeptModal(true)}
+            className="h-7 px-2.5 rounded-lg bg-surface-850 hover:bg-surface-800 text-surface-200 border border-surface-700/60 text-[11px] font-medium transition-colors flex items-center gap-1.5 shadow-xs cursor-pointer"
+            title="Manage business departments & department rules"
+          >
+            <svg className="w-3.5 h-3.5 text-surface-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" />
+            </svg>
+            <span>Departments</span>
+          </button>
+
+          {/* Primary CTA Button */}
+          <button
+            type="button"
             onClick={() => { setEditingProduct(null); setShowForm(true); }}
-            className={`px-3 sm:px-4 py-1.5 rounded-xl text-white text-xs sm:text-sm font-semibold transition-colors shadow-xs flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
+            className={`h-7 px-3 rounded-lg text-white text-[11px] font-semibold transition-all shadow-xs flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer active:scale-95 ${
               filters.item_type === 'supply'
                 ? 'bg-amber-600 hover:bg-amber-500 shadow-amber-600/20'
                 : 'bg-primary-600 hover:bg-primary-500 shadow-primary-600/20'
@@ -497,139 +496,29 @@ export function ProductsPage() {
             <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
             </svg>
-            <span>+ {filters.item_type === 'supply' ? 'Supply' : 'Product'}</span>
+            <span>Add {filters.item_type === 'supply' ? 'Supply' : 'Product'}</span>
           </button>
         </div>
       </div>
 
-      {/* ── Strict Department Ribbon (NO "Lahat" button) ── */}
-      <div className="flex-shrink-0 flex items-center justify-between gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
-        <div className="flex items-center gap-1.5 shrink-0">
-          <span className="text-[10px] font-bold text-surface-400 uppercase tracking-wider shrink-0 mr-1 hidden sm:inline">
-            Negosyo:
-          </span>
-          {departments.map(dept => {
-            const isActive = selectedDept === dept.id;
-            return (
-              <button
-                key={dept.id}
-                onClick={() => {
-                  setSelectedDept(dept.id);
-                  setRicePackagingFilter('all');
-                  setFilters(f => ({ ...f, page: 1, category_id: undefined }));
-                }}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all shrink-0 cursor-pointer border ${
-                  isActive
-                    ? `${dept.activeColor} shadow-md`
-                    : 'bg-surface-800/80 hover:bg-surface-700/80 text-surface-400 hover:text-surface-200 border-surface-700/60'
-                }`}
-              >
-                <span>{dept.icon}</span>
-                <span>{dept.label}</span>
-              </button>
-            );
-          })}
-        </div>
-
-        {/* Quick in-place Edit Business Profile Button */}
-        <button
-          onClick={() => {
-            setDeptToEdit(activeDeptInfo);
-            setShowDeptModal(true);
-          }}
-          className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-surface-800/90 hover:bg-surface-700 text-surface-300 hover:text-surface-100 border border-surface-700/60 text-xs font-semibold transition-all cursor-pointer whitespace-nowrap shadow-xs shrink-0"
-          title={`I-edit ang Profile ng ${activeDeptInfo?.label}`}
-        >
-          <span>⚙️</span>
-          <span className="hidden xs:inline">Ayusin ang {activeDeptInfo?.label}</span>
-        </button>
-      </div>
-
-      {/* ── Type Tabs ── */}
+      {/* ── ROW 2: Standard Business Filter Ribbon ── */}
       <div className="flex-shrink-0">
-        <div className="flex items-center gap-0 bg-surface-800/60 p-1 rounded-xl border border-surface-700/50 w-full sm:w-auto sm:inline-flex">
-          {([
-            { key: undefined,     label: 'All',      emoji: '📋', count: pagination.total },
-            { key: 'product',     label: 'Products', emoji: '🛒', count: productCount },
-            { key: 'supply',      label: 'Supplies', emoji: '📦', count: supplyCount },
-          ] as { key: ItemType | undefined; label: string; emoji: string; count: number }[]).map(tab => {
-            const isActive = filters.item_type === tab.key;
-            return (
-              <button
-                key={tab.label}
-                onClick={() => setFilters(f => ({ ...f, page: 1, item_type: tab.key }))}
-                className={`flex-1 sm:flex-none flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer whitespace-nowrap ${
-                  isActive
-                    ? tab.key === 'supply'
-                      ? 'bg-amber-500 text-white shadow-sm shadow-amber-500/30'
-                      : tab.key === 'product'
-                      ? 'bg-primary-600 text-white shadow-sm shadow-primary-600/30'
-                      : 'bg-surface-600 text-white shadow-sm'
-                    : 'text-surface-400 hover:text-surface-200 hover:bg-surface-700/60'
-                }`}
-              >
-                <span>{tab.emoji}</span>
-                <span>{tab.label}</span>
-                <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold ${
-                  isActive ? 'bg-white/20 text-white' : 'bg-surface-700 text-surface-400'
-                }`}>
-                  {tab.count}
-                </span>
-              </button>
-            );
-          })}
-        </div>
+        <BusinessFilterRibbon
+          selectedBusiness={selectedDept}
+          showAllOption={false}
+          onSelectBusiness={(deptId: string) => {
+            setSelectedDept(deptId as any);
+            setRicePackagingFilter('all');
+            setFilters(f => ({ ...f, page: 1, category_id: undefined }));
+          }}
+        />
       </div>
 
-      {/* Compact KPI Summary Cards */}
-      <div className="flex-shrink-0 grid grid-cols-2 sm:grid-cols-4 gap-1.5 sm:gap-2">
-        <div className="p-1.5 sm:p-2.5 rounded-xl bg-surface-800/90 border border-surface-700/60 shadow-xs flex items-center justify-between">
-          <div className="min-w-0">
-            <span className="text-[9px] sm:text-[10px] font-bold text-surface-400 uppercase tracking-wider block truncate">
-              {filters.item_type === 'supply' ? 'Total Supplies' : filters.item_type === 'product' ? 'Total Products' : 'Total Items'}
-            </span>
-            <span className="text-xs sm:text-base font-extrabold text-surface-100 block truncate">{pagination.total} SKUs</span>
-          </div>
-          <span className="text-[9px] sm:text-[10px] text-surface-500 font-medium shrink-0 ml-1">{activeCount} act</span>
-        </div>
-
-        <div className="p-1.5 sm:p-2.5 rounded-xl bg-surface-800/90 border border-surface-700/60 shadow-xs flex items-center justify-between">
-          <div className="min-w-0">
-            <span className="text-[9px] sm:text-[10px] font-bold text-surface-400 uppercase tracking-wider block truncate">Categories</span>
-            <span className="text-xs sm:text-base font-extrabold text-primary-400 block truncate">{deptCategories.length}</span>
-          </div>
-          <span className="text-[9px] sm:text-[10px] text-surface-500 font-medium shrink-0 ml-1">uri</span>
-        </div>
-
-        <div className="p-1.5 sm:p-2.5 rounded-xl bg-surface-800/90 border border-surface-700/60 shadow-xs flex items-center justify-between">
-          <div className="min-w-0">
-            <span className="text-[9px] sm:text-[10px] font-bold text-surface-400 uppercase tracking-wider block truncate">
-              {filters.item_type === 'supply' ? 'Avg Cost' : 'Avg Margin'}
-            </span>
-            {filters.item_type === 'supply' ? (
-              <span className="text-xs sm:text-base font-extrabold text-amber-400 block truncate">—</span>
-            ) : (
-              <span className="text-xs sm:text-base font-extrabold text-emerald-400 block truncate">{avgMargin}%</span>
-            )}
-          </div>
-          <span className="text-[9px] sm:text-[10px] text-surface-500 font-medium shrink-0 ml-1">{filters.item_type === 'supply' ? 'cost' : 'kita'}</span>
-        </div>
-
-        <div className="p-1.5 sm:p-2.5 rounded-xl bg-surface-800/90 border border-surface-700/60 shadow-xs flex items-center justify-between">
-          <div className="min-w-0">
-            <span className="text-[9px] sm:text-[10px] font-bold text-surface-400 uppercase tracking-wider block truncate">Stock Alerts</span>
-            <span className={`text-xs sm:text-base font-extrabold block truncate ${lowStockCount > 0 ? 'text-warning-400' : 'text-surface-300'}`}>
-              {lowStockCount}
-            </span>
-          </div>
-          <span className="text-[9px] sm:text-[10px] text-surface-500 font-medium shrink-0 ml-1">low</span>
-        </div>
-      </div>
-
-      {/* Filters Row: Search & Category only (type tabs above handle type filtering) */}
-      <div className="flex-shrink-0 flex items-center gap-1.5 sm:gap-2">
-        <div className="relative flex-1 min-w-[130px]">
-          <svg className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-surface-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+      {/* ── ROW 3: Single Unified Search, Filter Dropdowns & Inlined Metrics Bar ── */}
+      <div className="flex-shrink-0 flex items-center gap-1.5 flex-nowrap overflow-x-auto no-scrollbar">
+        {/* Search input */}
+        <div className="relative flex-1 min-w-[130px] max-w-xs">
+          <svg className="absolute left-2 top-1/2 -translate-y-1/2 w-3 h-3 text-surface-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
           </svg>
           <input
@@ -637,27 +526,29 @@ export function ProductsPage() {
             placeholder={filters.item_type === 'supply' ? 'Search supplies...' : 'Search products...'}
             value={searchInput}
             onChange={e => setSearchInput(e.target.value)}
-            className="w-full pl-8 pr-3 py-1.5 rounded-lg bg-surface-900 border border-surface-700 text-surface-100 text-xs placeholder:text-surface-500 focus:outline-none focus:border-primary-500 transition-colors"
+            className="w-full h-7 pl-7 pr-3 text-[11px] rounded-lg bg-surface-900/80 border border-surface-800/50 text-surface-100 placeholder-surface-500 focus:outline-none focus:border-primary-500"
           />
         </div>
+
+        {/* Category Dropdown */}
         <select
           value={filters.category_id ?? ''}
           onChange={e => setFilters(f => ({ ...f, page: 1, category_id: e.target.value ? Number(e.target.value) : undefined }))}
-          className="w-36 sm:w-52 text-xs py-1.5 px-2 rounded-lg bg-surface-800 border border-surface-700 text-surface-200 shrink-0 cursor-pointer focus:outline-none focus:border-primary-500"
+          className="h-7 px-2 rounded-lg bg-surface-900 border border-surface-800/60 text-surface-200 text-[11px] font-semibold focus:outline-none focus:border-primary-500 cursor-pointer shrink-0 max-w-[140px] sm:max-w-[160px] truncate"
         >
-          <option value="">Lahat sa {activeDeptInfo?.label}</option>
+          <option value="">All Categories ({activeDeptInfo?.label})</option>
           {deptCategories.map(c => (
             <option key={c.id} value={c.id}>{c.name} ({c.product_count ?? 0})</option>
           ))}
         </select>
 
-        {/* Bigasan (Rice) Packaging Filter Dropdown - Inlined */}
+        {/* Bigasan Rice Packaging Dropdown (if rice) */}
         {selectedDept === 'rice' && (
           <select
             value={ricePackagingFilter}
             onChange={e => setRicePackagingFilter(e.target.value as RicePackagingFilter)}
-            className="w-32 sm:w-44 text-xs py-1.5 px-2 rounded-lg bg-surface-800 border border-amber-600/60 text-amber-300 font-bold shrink-0 cursor-pointer focus:outline-none focus:border-amber-500 shadow-xs"
-            title="I-filter ayon sa Sukat / Packaging"
+            className="h-7 px-2 rounded-lg bg-surface-900 border border-amber-600/60 text-amber-300 text-[11px] font-bold focus:outline-none focus:border-amber-500 cursor-pointer shrink-0 max-w-[130px] truncate shadow-xs"
+            title="Filter by packaging size"
           >
             {RICE_PACKAGING_OPTIONS.map(opt => (
               <option key={opt.key} value={opt.key}>
@@ -666,74 +557,99 @@ export function ProductsPage() {
             ))}
           </select>
         )}
+
+        {/* Inlined Metrics Pills (Exact match with Customers/Suppliers!) */}
+        <span className="h-7 px-2 rounded-lg bg-surface-850/70 border border-surface-800/40 flex items-center gap-1 text-[10px] font-bold shrink-0">
+          <span className="text-surface-400">Total</span>
+          <span className="text-surface-100 font-mono">{pagination.total} SKUs ({activeCount} active)</span>
+        </span>
+        <span className="h-7 px-2 rounded-lg bg-surface-850/70 border border-surface-800/40 flex items-center gap-1 text-[10px] font-bold shrink-0 hidden sm:flex">
+          <span className="text-surface-400">Avg Margin</span>
+          <span className="text-emerald-400 font-mono">{avgMargin}%</span>
+        </span>
+        <span className="h-7 px-2 rounded-lg bg-surface-850/70 border border-surface-800/40 flex items-center gap-1 text-[10px] font-bold shrink-0">
+          <span className="text-surface-400">Alerts</span>
+          <span className={`font-mono ${lowStockCount > 0 ? 'text-rose-400' : 'text-emerald-400'}`}>{lowStockCount}</span>
+        </span>
+
+        {/* Inlined View Switcher (Table vs Cards) */}
+        <div className="flex items-center gap-0.5 bg-surface-900 p-0.5 rounded-lg border border-surface-800/60 shrink-0 ml-auto">
+          <button
+            type="button"
+            onClick={() => setViewMode('table')}
+            className={`h-6 px-2 rounded text-[10px] font-semibold transition-colors cursor-pointer flex items-center gap-1.5 ${
+              viewMode === 'table' ? 'bg-primary-600 text-white shadow-xs' : 'text-surface-400 hover:text-surface-200'
+            }`}
+            title="Table View"
+          >
+            <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 10h16M4 14h16M4 18h16" />
+            </svg>
+            <span className="hidden md:inline">Table</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setViewMode('cards')}
+            className={`h-6 px-2 rounded text-[10px] font-semibold transition-colors cursor-pointer flex items-center gap-1.5 ${
+              viewMode === 'cards' ? 'bg-primary-600 text-white shadow-xs' : 'text-surface-400 hover:text-surface-200'
+            }`}
+            title="Cards View"
+          >
+            <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z" />
+            </svg>
+            <span className="hidden md:inline">Cards</span>
+          </button>
+        </div>
       </div>
 
       {noticeMsg && (
         <div className="bg-primary-500/10 border border-primary-500/30 rounded-xl p-2.5 flex items-center justify-between text-xs text-primary-300 font-medium shrink-0">
-          <span>💾 {noticeMsg}</span>
-          <button onClick={() => setNoticeMsg(null)} className="text-surface-400 hover:text-white ml-2 cursor-pointer">✕</button>
+          <span className="flex items-center gap-1.5">
+            <svg className="w-3.5 h-3.5 text-primary-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+            </svg>
+            <span>{noticeMsg}</span>
+          </span>
+          <button onClick={() => setNoticeMsg(null)} className="text-surface-400 hover:text-white ml-2 cursor-pointer p-0.5 rounded">
+            <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+            </svg>
+          </button>
         </div>
       )}
 
       {error && (
         <div className="bg-danger-500/10 border border-danger-500/30 rounded-xl p-3 flex items-center justify-between shrink-0">
-          <p className="text-danger-500 text-xs font-medium">⚠️ {error}</p>
+          <p className="text-danger-500 text-xs font-medium flex items-center gap-1.5">
+            <svg className="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
+            </svg>
+            <span>{error}</span>
+          </p>
           <button onClick={loadProducts} className="text-primary-400 text-xs hover:text-primary-300 cursor-pointer">Retry</button>
         </div>
       )}
 
-      {/* Products Table Card with View Switcher */}
-      <div className="flex-1 min-h-0 bg-surface-800/50 rounded-xl border border-surface-700/50 flex flex-col overflow-hidden shadow-sm">
-        {/* Header Bar with View Switcher */}
-        <div className="px-3 py-2 sm:px-4 sm:py-2.5 bg-surface-900/70 border-b border-surface-700/50 flex items-center justify-between gap-2 flex-nowrap shrink-0">
-          <div className="flex items-center gap-2 min-w-0">
-            <h3 className="text-xs sm:text-sm font-bold text-surface-100 flex items-center gap-1.5 truncate">
-              <span>📦</span> <span>Talaan ng mga Produkto</span>
-            </h3>
-            <span className="text-[10px] sm:text-xs text-surface-400 hidden sm:inline whitespace-nowrap">
-              ({pagination.total} total)
-            </span>
-          </div>
-
-          {/* View Switcher: [ 📱 Cards | 📋 Table ] */}
-          <div className="flex items-center gap-1 bg-surface-800/80 p-0.5 rounded-lg border border-surface-700/60 shrink-0">
-            <button
-              onClick={() => setViewMode('cards')}
-              className={`px-2 py-0.5 text-xs font-medium rounded transition-colors cursor-pointer flex items-center gap-1 whitespace-nowrap ${
-                viewMode === 'cards'
-                  ? 'bg-primary-600 text-white shadow-xs'
-                  : 'text-surface-400 hover:text-surface-200'
-              }`}
-              title="Cards View"
-            >
-              <span>📱</span> <span className="hidden xs:inline">Cards</span>
-            </button>
-            <button
-              onClick={() => setViewMode('table')}
-              className={`px-2 py-0.5 text-xs font-medium rounded transition-colors cursor-pointer flex items-center gap-1 whitespace-nowrap ${
-                viewMode === 'table'
-                  ? 'bg-primary-600 text-white shadow-xs'
-                  : 'text-surface-400 hover:text-surface-200'
-              }`}
-              title="Table View"
-            >
-              <span>📋</span> <span className="hidden xs:inline">Table</span>
-            </button>
-          </div>
-        </div>
+      {/* Products Table / Cards Main Container */}
+      <div className="flex-1 min-h-0 bg-surface-800/50 rounded-xl border border-surface-800/40 flex flex-col overflow-hidden shadow-sm">
 
         {loading ? (
           <div className="flex-1 min-h-0 flex items-center justify-center py-16">
             <div className="flex flex-col items-center gap-2">
               <div className="w-8 h-8 border-3 border-primary-500/30 border-t-primary-500 rounded-full animate-spin" />
-              <p className="text-xs text-surface-400">Kinukuha ang talaan ng mga produkto...</p>
+              <p className="text-xs text-surface-400">Loading product catalog...</p>
             </div>
           </div>
         ) : displayedProducts.length === 0 ? (
           <div className="flex-1 min-h-0 flex flex-col items-center justify-center py-12 text-center">
-            <span className="text-3xl mb-2 block">📦</span>
-            <p className="text-surface-300 font-medium text-xs sm:text-sm">Walang nahanap na produkto</p>
-            <p className="text-surface-500 text-[11px] mt-0.5">{searchInput ? 'Subukan ang ibang search term' : 'Walang produkto sa napiling filter o sukat'}</p>
+            <div className="w-12 h-12 rounded-2xl bg-surface-800 border border-surface-700/60 flex items-center justify-center text-surface-400 mb-2 shadow-xs">
+              <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4" />
+              </svg>
+            </div>
+            <p className="text-surface-300 font-medium text-xs sm:text-sm">No products or supplies found</p>
+            <p className="text-surface-500 text-[11px] mt-0.5">{searchInput ? 'Try a different search term' : 'No products found matching the selected filter'}</p>
           </div>
         ) : (
           <>
@@ -756,7 +672,7 @@ export function ProductsPage() {
                               src={p.image_path}
                               alt={p.name}
                               referrerPolicy="no-referrer"
-                              className="w-12 h-12 rounded-xl object-cover border border-surface-700/60 shrink-0 shadow-xs"
+                              className="w-12 h-12 rounded-xl object-cover border border-surface-800/40 shrink-0 shadow-xs"
                               onError={(e) => {
                                 (e.currentTarget as HTMLElement).style.display = 'none';
                                 const fallback = (e.currentTarget as HTMLElement).nextElementSibling;
@@ -764,16 +680,14 @@ export function ProductsPage() {
                               }}
                             />
                           ) : null}
-                          <div className={`w-12 h-12 rounded-xl bg-surface-800/80 border border-surface-700/50 flex items-center justify-center text-xl shrink-0 shadow-xs ${p.image_path && isValidImageUrl(p.image_path) ? 'hidden' : ''}`}>
-                            {getCategoryIcon(p.category_name)}
+                          <div className={`w-12 h-12 rounded-xl bg-surface-800/80 border border-surface-800/40 flex items-center justify-center shrink-0 shadow-xs text-surface-400 ${p.image_path && isValidImageUrl(p.image_path) ? 'hidden' : ''}`}>
+                            <CategoryIcon name={p.category_name} className="w-5 h-5 text-surface-400" />
                           </div>
                           <div className="min-w-0 flex-1">
                             <div className="flex items-center gap-1.5">
                               <p className="text-surface-100 font-semibold text-xs sm:text-sm truncate">{p.name}</p>
-                              {p.item_type === 'supply' ? (
-                                <span className="shrink-0 px-1.5 py-0.5 rounded-full text-[9px] font-bold bg-amber-500/15 text-amber-400 border border-amber-500/30">📦 Supply</span>
-                              ) : (
-                                <span className="shrink-0 px-1.5 py-0.5 rounded-full text-[9px] font-bold bg-primary-500/15 text-primary-400 border border-primary-500/30">🛒 Product</span>
+                              {p.item_type === 'supply' && (
+                                <span className="shrink-0 px-1.5 py-0.5 rounded-full text-[9px] font-bold bg-amber-500/15 text-amber-400 border border-amber-500/30">Supply</span>
                               )}
                             </div>
                             <div className="flex items-center gap-1.5 mt-0.5 text-[10px] text-surface-400 flex-wrap">
@@ -783,12 +697,12 @@ export function ProductsPage() {
                               {p.supplier_name && (
                                 <>
                                   <span>•</span>
-                                  <span className="text-emerald-400 font-medium">🏪 {p.supplier_name}</span>
+                                  <span className="text-emerald-400 font-medium">{p.supplier_name}</span>
                                 </>
                               )}
                               {(p.is_pending || p.id < 0) && (
-                                <span className="px-1 py-0.2 rounded bg-warning-500/20 text-warning-400 text-[9px] font-semibold">
-                                  ⏳ Pending
+                                <span className="px-1.5 py-0.2 rounded bg-warning-500/20 text-warning-400 text-[9px] font-semibold">
+                                  Pending
                                 </span>
                               )}
                             </div>
@@ -797,7 +711,7 @@ export function ProductsPage() {
                           <div className="flex items-center gap-1 shrink-0">
                             <button
                               onClick={() => { setEditingProduct(p); setShowForm(true); }}
-                              className="p-1 rounded-lg text-surface-300 hover:text-primary-400 bg-surface-800 hover:bg-surface-700 border border-surface-700/60 transition-colors cursor-pointer"
+                              className="p-1 rounded-lg text-surface-300 hover:text-primary-400 bg-surface-800 hover:bg-surface-700 border border-surface-800/40 transition-colors cursor-pointer"
                               title="Edit Product"
                             >
                               <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -806,7 +720,7 @@ export function ProductsPage() {
                             </button>
                             <button
                               onClick={() => setDeleteConfirm(p)}
-                              className="p-1 rounded-lg text-surface-300 hover:text-danger-500 bg-surface-800 hover:bg-surface-700 border border-surface-700/60 transition-colors cursor-pointer"
+                              className="p-1 rounded-lg text-surface-300 hover:text-danger-500 bg-surface-800 hover:bg-surface-700 border border-surface-800/40 transition-colors cursor-pointer"
                               title="Delete Product"
                             >
                               <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -819,13 +733,13 @@ export function ProductsPage() {
                         <div className="flex items-center justify-between mt-2 pt-2 border-t border-surface-800/80">
                           <div className="flex items-center gap-2">
                             {p.item_type === 'supply' ? (
-                              <span className="text-[10px] text-amber-400 font-medium italic">Hindi ibinebenta</span>
+                              <span className="text-[10px] text-amber-400 font-medium italic">Not for Sale (Supply)</span>
                             ) : (
                               <>
-                                <span className="text-xs font-bold text-emerald-400">{formatCurrency(p.selling_price)}</span>
+                                <span className="text-sm font-bold font-mono text-surface-100">{formatCurrency(p.selling_price)}</span>
                                 {canViewCost ? (
                                   <>
-                                    <span className="text-[10px] text-surface-500">Puhunan: {formatCurrency(p.cost_price)}</span>
+                                    <span className="text-[10px] text-surface-500">Cost: {formatCurrency(p.cost_price)}</span>
                                     <span className={`text-[10px] font-semibold px-1 py-0.2 rounded ${
                                       unitProfit >= 0 ? 'bg-success-500/10 text-success-400' : 'bg-danger-500/10 text-danger-400'
                                     }`}>
@@ -833,7 +747,7 @@ export function ProductsPage() {
                                     </span>
                                   </>
                                 ) : (
-                                  <span className="text-[10px] text-surface-500 italic">Puhunan: ••••</span>
+                                  <span className="text-[10px] text-surface-500 italic">Cost: ••••</span>
                                 )}
                               </>
                             )}
@@ -861,7 +775,7 @@ export function ProductsPage() {
               ) : (
                 /* Responsive Table View - Zero Horizontal Overflow */
                 <table className="w-full text-left border-collapse">
-                  <thead className="sticky top-0 bg-surface-900 border-b border-surface-700/60 z-10 shadow-xs">
+                  <thead className="sticky top-0 bg-surface-900 border-b border-surface-800/40 z-10 shadow-xs">
                     <tr>
                       <th className="px-2.5 sm:px-3 py-2 text-[11px] font-bold text-surface-400 uppercase whitespace-nowrap">Product</th>
                       <th className="px-2 sm:px-3 py-2 text-[11px] font-bold text-surface-400 uppercase text-right whitespace-nowrap">Price</th>
@@ -885,7 +799,7 @@ export function ProductsPage() {
                                   src={p.image_path}
                                   alt={p.name}
                                   referrerPolicy="no-referrer"
-                                  className="w-8 h-8 rounded-lg object-cover border border-surface-700/60 shrink-0"
+                                  className="w-8 h-8 rounded-lg object-cover border border-surface-800/40 shrink-0"
                                   onError={(e) => {
                                     (e.currentTarget as HTMLElement).style.display = 'none';
                                     const fallback = (e.currentTarget as HTMLElement).nextElementSibling;
@@ -893,16 +807,14 @@ export function ProductsPage() {
                                   }}
                                 />
                               ) : null}
-                              <div className={`w-8 h-8 rounded-lg bg-surface-800/80 border border-surface-700/50 flex items-center justify-center text-sm shrink-0 ${p.image_path && isValidImageUrl(p.image_path) ? 'hidden' : ''}`}>
-                                {getCategoryIcon(p.category_name)}
+                              <div className={`w-8 h-8 rounded-lg bg-surface-800/80 border border-surface-800/40 flex items-center justify-center shrink-0 text-surface-400 ${p.image_path && isValidImageUrl(p.image_path) ? 'hidden' : ''}`}>
+                                <CategoryIcon name={p.category_name} className="w-4 h-4 text-surface-400" />
                               </div>
                               <div className="min-w-0">
                                 <div className="flex items-center gap-1.5">
                                   <p className="text-surface-100 font-medium truncate">{p.name}</p>
-                                  {p.item_type === 'supply' ? (
+                                  {p.item_type === 'supply' && (
                                     <span className="shrink-0 px-1.5 py-0.5 rounded-full text-[9px] font-bold bg-amber-500/15 text-amber-400 border border-amber-500/30">Supply</span>
-                                  ) : (
-                                    <span className="shrink-0 px-1.5 py-0.5 rounded-full text-[9px] font-bold bg-primary-500/15 text-primary-400 border border-primary-500/30">Product</span>
                                   )}
                                 </div>
                                 <div className="flex items-center gap-1.5 mt-0.5 text-[10px] text-surface-500 flex-wrap">
@@ -910,65 +822,81 @@ export function ProductsPage() {
                                   {p.supplier_name && (
                                     <>
                                       <span>•</span>
-                                      <span className="text-emerald-400 font-medium">🏪 {p.supplier_name}</span>
+                                      <span className="text-emerald-400 font-medium">{p.supplier_name}</span>
                                     </>
                                   )}
                                   {(p.is_pending || p.id < 0) && (
-                                    <span className="px-1 py-0.2 rounded bg-warning-500/20 text-warning-400 text-[9px] font-semibold">
-                                      ⏳ Pending
+                                    <span className="px-1.5 py-0.2 rounded bg-warning-500/20 text-warning-400 text-[9px] font-semibold">
+                                      Pending
                                     </span>
                                   )}
                                 </div>
                               </div>
                             </div>
                           </td>
-                          <td className="px-2 sm:px-3 py-1.5 sm:py-2 text-right text-xs font-bold whitespace-nowrap">
+                          <td className="px-2 sm:px-3 py-2 text-right text-xs whitespace-nowrap font-mono">
                             {p.item_type === 'supply' ? (
                               <span className="text-amber-400/70 italic text-[10px] font-normal">—</span>
                             ) : (
-                              <span className="text-emerald-400">{formatCurrency(p.selling_price)}</span>
+                              <span className="text-surface-100 font-bold text-sm">{formatCurrency(p.selling_price)}</span>
                             )}
                           </td>
-                          <td className="px-2 sm:px-3 py-1.5 sm:py-2 text-right text-xs whitespace-nowrap hidden sm:table-cell">
+                          <td className="px-2 sm:px-3 py-2 text-right text-xs whitespace-nowrap hidden sm:table-cell font-mono">
                             {!canViewCost ? (
                               <span className="text-surface-500 text-[10px] italic">••••</span>
                             ) : p.item_type === 'supply' ? (
                               <span className="text-surface-500 text-[10px] italic">N/A</span>
                             ) : (
-                              <span className={`inline-flex items-center gap-1 text-[11px] font-semibold px-1.5 py-0.2 rounded ${
-                                unitProfit >= 0 ? 'bg-success-500/10 text-success-400' : 'bg-danger-500/10 text-danger-400'
+                              <span className={`inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-md border ${
+                                unitProfit >= 0 ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20' : 'bg-danger-500/10 text-danger-400 border-danger-500/20'
                               }`}>
-                                +{formatCurrency(unitProfit)} <span className="opacity-70">({marginPct}%)</span>
+                                +{formatCurrency(unitProfit)} <span className="opacity-75">({marginPct}%)</span>
                               </span>
                             )}
                           </td>
-                          <td className="px-2 sm:px-3 py-1.5 sm:py-2 text-right whitespace-nowrap">
+                          <td className="px-2 sm:px-3 py-2 text-right whitespace-nowrap">
                             <div className="flex flex-col items-end">
-                              <span className={`text-xs font-bold ${
-                                p.current_stock === 0 ? 'text-danger-400' :
-                                p.current_stock <= (p.low_stock_threshold || 5) ? 'text-warning-400' :
-                                'text-success-400'
+                              <span className={`text-xs font-bold font-mono ${
+                                p.current_stock === 0 ? 'text-rose-400' :
+                                p.current_stock <= (p.low_stock_threshold || 5) ? 'text-amber-400' :
+                                'text-surface-200'
                               }`}>
-                                {p.current_stock} <span className="text-[10px] font-normal text-surface-400">{p.unit || 'sticks'}</span>
+                                {p.current_stock} <span className="text-[10px] font-normal text-surface-400">{p.unit || 'pcs'}</span>
                               </span>
                               {p.target_stock !== undefined && p.target_stock > 0 && (
-                                <span className="text-[9px] text-surface-400" title="Target Par Limit">
+                                <span className="text-[9px] text-surface-500 font-mono" title="Target Par Limit">
                                   Par: {p.target_stock}
                                 </span>
                               )}
                             </div>
                           </td>
-                          <td className="px-2 sm:px-3 py-1.5 sm:py-2 text-center whitespace-nowrap hidden md:table-cell">
-                            <span className={`inline-flex px-1.5 py-0.2 rounded-full text-[10px] font-medium ${
-                              p.is_active ? 'bg-success-500/20 text-success-400' : 'bg-surface-600 text-surface-400'
-                            }`}>
-                              {p.is_active ? 'Active' : 'Inactive'}
-                            </span>
+                          <td className="px-2 sm:px-3 py-2 text-center whitespace-nowrap hidden md:table-cell">
+                            {!p.is_active ? (
+                              <span className="inline-flex px-2 py-0.5 rounded-full text-[10px] font-bold bg-surface-800 text-surface-400 border border-surface-700/60">
+                                Inactive
+                              </span>
+                            ) : p.current_stock === 0 && p.item_type !== 'service' ? (
+                              <span className="inline-flex px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-500/15 text-rose-400 border border-rose-500/30">
+                                Out of Stock
+                              </span>
+                            ) : p.current_stock <= (p.low_stock_threshold || 5) && p.item_type !== 'service' ? (
+                              <span className="inline-flex px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/15 text-amber-400 border border-amber-500/30">
+                                Low Stock
+                              </span>
+                            ) : (
+                              <span className="inline-flex px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
+                                Active
+                              </span>
+                            )}
                           </td>
                           <td className="px-2 sm:px-3 py-1.5 sm:py-2 text-xs text-surface-300 whitespace-nowrap hidden lg:table-cell">
-                            <span className="px-1.5 py-0.2 rounded bg-surface-700/60 border border-surface-600/40 text-[10px]">
-                              {p.category_name}
-                            </span>
+                            {p.category_name?.toLowerCase() === activeDeptInfo?.label?.toLowerCase() ? (
+                              <span className="text-surface-500 text-xs">—</span>
+                            ) : (
+                              <span className="px-1.5 py-0.5 rounded bg-surface-700/60 border border-surface-700/60 text-[10px] text-surface-300 font-medium">
+                                {p.category_name}
+                              </span>
+                            )}
                           </td>
                           <td className="px-2 sm:px-3 py-1.5 sm:py-2 text-right whitespace-nowrap">
                             <div className="flex items-center justify-end gap-1">
@@ -1001,7 +929,7 @@ export function ProductsPage() {
             </div>
 
             {/* Pinned Card Footer: Strictly Single-Line Non-Wrapping Pagination */}
-            <div className="flex-shrink-0 px-2.5 sm:px-3 py-1.5 sm:py-2 bg-surface-900/90 border-t border-surface-700/60 flex items-center justify-between flex-nowrap text-xs gap-2 shrink-0">
+            <div className="flex-shrink-0 px-2.5 sm:px-3 py-1.5 sm:py-2 bg-surface-900/90 border-t border-surface-800/40 flex items-center justify-between flex-nowrap text-xs gap-2 shrink-0">
               <span className="text-[10px] sm:text-xs text-surface-400 font-medium whitespace-nowrap shrink-0">
                 {pagination.total === 0
                   ? '0 of 0'
@@ -1015,7 +943,7 @@ export function ProductsPage() {
                 <select
                   value={filters.per_page}
                   onChange={e => setFilters(f => ({ ...f, page: 1, per_page: Number(e.target.value) }))}
-                  className="bg-surface-800 border border-surface-700/60 rounded px-1 py-0.5 text-[10px] sm:text-[11px] text-surface-300 cursor-pointer"
+                  className="bg-surface-800 border border-surface-800/40 rounded px-1 py-0.5 text-[10px] sm:text-[11px] text-surface-300 cursor-pointer"
                 >
                   <option value={10}>10/page</option>
                   <option value={15}>15/page</option>
@@ -1025,7 +953,7 @@ export function ProductsPage() {
                 <button
                   onClick={() => setFilters(f => ({ ...f, page: f.page - 1 }))}
                   disabled={pagination.page <= 1}
-                  className="px-1.5 sm:px-2 py-0.5 rounded bg-surface-800 hover:bg-surface-700 disabled:opacity-40 disabled:cursor-not-allowed text-[10px] sm:text-[11px] border border-surface-700/60 text-surface-200 cursor-pointer whitespace-nowrap"
+                  className="px-1.5 sm:px-2 py-0.5 rounded bg-surface-800 hover:bg-surface-700 disabled:opacity-40 disabled:cursor-not-allowed text-[10px] sm:text-[11px] border border-surface-800/40 text-surface-200 cursor-pointer whitespace-nowrap"
                 >
                   ← Prev
                 </button>
@@ -1035,7 +963,7 @@ export function ProductsPage() {
                 <button
                   onClick={() => setFilters(f => ({ ...f, page: f.page + 1 }))}
                   disabled={pagination.page >= pagination.total_pages}
-                  className="px-1.5 sm:px-2 py-0.5 rounded bg-surface-800 hover:bg-surface-700 disabled:opacity-40 disabled:cursor-not-allowed text-[10px] sm:text-[11px] border border-surface-700/60 text-surface-200 cursor-pointer whitespace-nowrap"
+                  className="px-1.5 sm:px-2 py-0.5 rounded bg-surface-800 hover:bg-surface-700 disabled:opacity-40 disabled:cursor-not-allowed text-[10px] sm:text-[11px] border border-surface-800/40 text-surface-200 cursor-pointer whitespace-nowrap"
                 >
                   Next →
                 </button>
@@ -1106,7 +1034,7 @@ export function ProductsPage() {
       {/* Delete confirmation modal */}
       {deleteConfirm && createPortal(
         <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/60 backdrop-blur-sm">
-          <div className="bg-surface-800 rounded-2xl p-5 sm:p-6 max-w-sm w-full border border-surface-700 shadow-2xl animate-fade-in max-h-[90dvh] overflow-y-auto">
+          <div className="bg-surface-800 rounded-2xl p-5 sm:p-6 max-w-sm w-full border border-surface-800/80 shadow-2xl animate-fade-in max-h-[90dvh] overflow-y-auto">
             <h3 className="text-lg font-bold text-surface-100 mb-2">Delete Product?</h3>
             <p className="text-surface-400 text-sm mb-6">
               Are you sure you want to delete <strong className="text-surface-200">{deleteConfirm.name}</strong>? This action cannot be undone.
@@ -1227,11 +1155,11 @@ function ProductFormModal({ product, categories, departments, existingProducts, 
       const compressed = await compressImageFile(file, { maxWidth: 280, maxHeight: 280, quality: 0.85 });
       setImagePreview(compressed);
       setForm(f => ({ ...f, image_path: compressed }));
-      setPasteNotice('✓ Na-load ang larawan!');
+      setPasteNotice('Image loaded successfully');
       setTimeout(() => setPasteNotice(null), 2500);
     } catch (err) {
       console.error('Failed to compress image:', err);
-      alert('Hindi ma-proseso ang larawan. Subukan ang ibang picture.');
+      alert('Unable to process image. Please try another picture.');
     } finally {
       setImageLoading(false);
     }
@@ -1244,7 +1172,7 @@ function ProductFormModal({ product, categories, departments, existingProducts, 
       const compressed = await compressImageUrl(url, { maxWidth: 280, maxHeight: 280, quality: 0.85 });
       setImagePreview(compressed);
       setForm(f => ({ ...f, image_path: compressed }));
-      setPasteNotice('✓ Na-load ang larawan!');
+      setPasteNotice('Image loaded successfully');
       setTimeout(() => setPasteNotice(null), 2500);
     } catch (err) {
       console.error('Failed to process image url:', err);
@@ -1252,10 +1180,10 @@ function ProductFormModal({ product, categories, departments, existingProducts, 
       if (url.startsWith('http://') || url.startsWith('https://')) {
         setImagePreview(url);
         setForm(f => ({ ...f, image_path: url }));
-        setPasteNotice('✓ Na-load ang larawan mula sa link!');
+        setPasteNotice('Image loaded from URL');
         setTimeout(() => setPasteNotice(null), 2500);
       } else {
-        alert('Hindi ma-load ang imahe. Subukang i-right click sa Google at piliin ang "Copy image", o i-save muna sa computer.');
+        alert('Unable to load image. Right click the image and select "Copy image", or save it to your computer first.');
       }
     } finally {
       setImageLoading(false);
@@ -1502,7 +1430,7 @@ function ProductFormModal({ product, categories, departments, existingProducts, 
 
   return createPortal(
     <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/60 backdrop-blur-sm">
-      <div className="bg-surface-800 rounded-2xl p-5 sm:p-6 max-w-lg w-full border border-surface-700 shadow-2xl animate-fade-in max-h-[90dvh] overflow-y-auto">
+      <div className="bg-surface-800 rounded-2xl p-5 sm:p-6 max-w-lg w-full border border-surface-800/80 shadow-2xl animate-fade-in max-h-[90dvh] overflow-y-auto">
         <div className="flex items-center justify-between mb-4">
           <h3 className="text-lg font-bold text-surface-100">{product ? 'Edit' : 'New'} {isSupply ? 'Supply / Item' : 'Product'}</h3>
           <button onClick={onClose} className="p-1 rounded-lg text-surface-400 hover:text-surface-200 hover:bg-surface-700">
@@ -1520,12 +1448,14 @@ function ProductFormModal({ product, categories, departments, existingProducts, 
               className={`flex flex-col items-center gap-1 p-3 rounded-xl border-2 transition-all cursor-pointer ${
                 !isSupply
                   ? 'border-primary-500 bg-primary-500/10 text-primary-300'
-                  : 'border-surface-700 bg-surface-900/40 text-surface-400 hover:border-surface-600'
+                  : 'border-surface-800/80 bg-surface-900/40 text-surface-400 hover:border-surface-600'
               }`}
             >
-              <span className="text-xl">🛒</span>
+              <svg className="w-5 h-5 text-primary-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 3h2l.4 2M7 13h10l4-8H5.4M7 13L5.4 5M7 13l-2.293 2.293c-.63.63-.184 1.707.707 1.707H17m0 0a2 2 0 100 4 2 2 0 000-4zm-8 2a2 2 0 11-4 0 2 2 0 014 0z" />
+              </svg>
               <span className="text-xs font-bold">Product</span>
-              <span className="text-[10px] text-center leading-tight opacity-70">Ibinebenta sa POS<br/>May selling price</span>
+              <span className="text-[10px] text-center leading-tight opacity-70">Retail Product<br/>Sold in POS checkout</span>
             </button>
             <button
               type="button"
@@ -1533,17 +1463,22 @@ function ProductFormModal({ product, categories, departments, existingProducts, 
               className={`flex flex-col items-center gap-1 p-3 rounded-xl border-2 transition-all cursor-pointer ${
                 isSupply
                   ? 'border-amber-500 bg-amber-500/10 text-amber-300'
-                  : 'border-surface-700 bg-surface-900/40 text-surface-400 hover:border-surface-600'
+                  : 'border-surface-800/80 bg-surface-900/40 text-surface-400 hover:border-surface-600'
               }`}
             >
-              <span className="text-xl">📦</span>
+              <svg className="w-5 h-5 text-amber-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4" />
+              </svg>
               <span className="text-xs font-bold">Supply / Item</span>
-              <span className="text-[10px] text-center leading-tight opacity-70">Hindi ibinebenta<br/>Gamit sa produksyon</span>
+              <span className="text-[10px] text-center leading-tight opacity-70">Internal Supply<br/>Operational use only</span>
             </button>
           </div>
           {isSupply && (
-            <p className="mt-2 text-[11px] text-amber-400/80 bg-amber-500/10 rounded-lg px-3 py-1.5 border border-amber-500/20">
-              ⚠️ Ang <strong>Supply</strong> ay hindi lalabas sa POS. Ginagamit ito para sa inventory ng mga sangkap o materyales.
+            <p className="mt-2 text-[11px] text-amber-400/80 bg-amber-500/10 rounded-lg px-3 py-1.5 border border-amber-500/20 flex items-center gap-1.5">
+              <svg className="w-4 h-4 shrink-0 text-amber-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+              </svg>
+              <span><strong>Supply</strong> items do not appear on POS. They are reserved for tracking store ingredients and packaging materials.</span>
             </p>
           )}
         </div>
@@ -1581,14 +1516,14 @@ function ProductFormModal({ product, categories, departments, existingProducts, 
             className={`p-3 rounded-2xl border transition-all flex items-center gap-3.5 ${
               isDragging
                 ? 'bg-primary-500/15 border-primary-500 ring-2 ring-primary-500/30'
-                : 'bg-surface-900/60 border-surface-700/60'
+                : 'bg-surface-900/60 border-surface-800/40'
             }`}
           >
             {/* Clickable Image Box / Drop Target (Click opens file picker, Drag & Drop, Ctrl+V) */}
             <div
               onClick={() => fileInputRef.current?.click()}
               className="relative w-20 h-20 rounded-xl bg-surface-800 border-2 border-dashed border-surface-600 hover:border-primary-500 flex items-center justify-center overflow-hidden shrink-0 group cursor-pointer shadow-inner transition-colors"
-              title="I-click para pumili ng picture, o i-Paste (Ctrl+V)"
+              title="Click to select image or paste (Ctrl+V)"
             >
               {imageLoading ? (
                 <div className="w-6 h-6 border-2 border-primary-500/30 border-t-primary-500 rounded-full animate-spin" />
@@ -1610,16 +1545,20 @@ function ProductFormModal({ product, categories, departments, existingProducts, 
                   <button
                     type="button"
                     onClick={handleRemoveImage}
-                    className="absolute top-1 right-1 w-5 h-5 rounded-full bg-black/75 hover:bg-rose-600 text-white flex items-center justify-center text-xs cursor-pointer shadow-md transition-colors z-10"
-                    title="Tanggalin ang picture"
+                    className="absolute top-1 right-1 w-5 h-5 rounded-full bg-black/75 hover:bg-rose-600 text-white flex items-center justify-center cursor-pointer shadow-md transition-colors z-10"
+                    title="Remove picture"
                   >
-                    ✕
+                    <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M6 18L18 6M6 6l12 12" />
+                    </svg>
                   </button>
                 </>
               ) : (
                 <div className="flex flex-col items-center justify-center text-surface-400 group-hover:text-primary-400 p-1 text-center select-none">
-                  <span className="text-2xl">🖼️</span>
-                  <span className="text-[9px] font-bold mt-0.5">Pumili / Paste</span>
+                  <svg className="w-6 h-6 text-surface-500 group-hover:text-primary-400 mb-1" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
+                  </svg>
+                  <span className="text-[9px] font-bold">Select / Paste</span>
                 </div>
               )}
             </div>
@@ -1627,13 +1566,13 @@ function ProductFormModal({ product, categories, departments, existingProducts, 
             {/* Instruction and Camera Action (No redundant file button!) */}
             <div className="flex-1 min-w-0 space-y-1">
               <div className="flex items-center justify-between">
-                <p className="text-xs font-bold text-surface-100">Larawan ng Produkto (Product Image)</p>
+                <p className="text-xs font-bold text-surface-100">Product Image</p>
                 {pasteNotice && (
                   <span className="text-[10px] font-bold text-emerald-400 animate-fade-in">{pasteNotice}</span>
                 )}
               </div>
               <p className="text-[11px] text-surface-400 leading-tight">
-                I-click ang kahon, i-drag ang picture, o i-<strong>Paste (Ctrl + V)</strong> mula sa clipboard o Google Images.
+                Click box, drag image, or <strong>Paste (Ctrl + V)</strong> from clipboard or browser Images.
               </p>
 
               {/* Only the Live Camera Action and Remove Image button */}
@@ -1642,20 +1581,25 @@ function ProductFormModal({ product, categories, departments, existingProducts, 
                   type="button"
                   onClick={() => setShowCameraModal(true)}
                   className="px-3 py-1.5 rounded-xl bg-primary-600 hover:bg-primary-500 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-all shadow-sm active:scale-95"
-                  title="Buksan ang webcam o camera para kuhanan ng picture ang produkto"
+                  title="Open camera to capture product photo"
                 >
-                  <span>📸</span>
-                  <span>Kunan gamit ang Camera</span>
+                  <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z" />
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 13a3 3 0 11-6 0 3 3 0 016 0z" />
+                  </svg>
+                  <span>Capture via Camera</span>
                 </button>
 
                 {imagePreview && (
                   <button
                     type="button"
                     onClick={handleRemoveImage}
-                    className="px-2.5 py-1.5 rounded-xl bg-surface-800 hover:bg-rose-500/20 text-surface-400 hover:text-rose-400 border border-surface-700 text-xs font-semibold flex items-center gap-1 cursor-pointer transition-colors"
+                    className="px-2.5 py-1.5 rounded-xl bg-surface-800 hover:bg-rose-500/20 text-surface-400 hover:text-rose-400 border border-surface-800/80 text-xs font-semibold flex items-center gap-1 cursor-pointer transition-colors"
                   >
-                    <span>🗑️</span>
-                    <span>Alisin</span>
+                    <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                    </svg>
+                    <span>Remove</span>
                   </button>
                 )}
               </div>
@@ -1698,19 +1642,22 @@ function ProductFormModal({ product, categories, departments, existingProducts, 
                   <button
                     type="button"
                     onClick={() => setForm(f => ({ ...f, sku: generateNextSku(f.category_id, categories, existingProducts) }))}
-                    className="px-2.5 py-1.5 rounded-xl bg-surface-700 hover:bg-surface-600 text-surface-200 text-xs font-semibold transition-colors cursor-pointer shrink-0"
+                    className="px-2.5 py-1.5 rounded-xl bg-surface-700 hover:bg-surface-600 text-surface-200 text-xs font-semibold transition-colors cursor-pointer shrink-0 flex items-center gap-1.5"
                     title="Regenerate next SKU"
                   >
-                    🔄 Auto
+                    <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+                    </svg>
+                    <span>Auto</span>
                   </button>
                 )}
               </div>
             </FormField>
           </div>
 
-          {/* ── 2-Level Cascading Selector: Linya ng Negosyo ➔ Kategorya ── */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4 p-3 rounded-xl bg-surface-900/60 border border-surface-700/60">
-            <FormField label="Linya ng Negosyo (Business Line) *">
+          {/* ── 2-Level Cascading Selector: Business Department -> Category ── */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4 p-3 rounded-xl bg-surface-900/60 border border-surface-800/40">
+            <FormField label="Business Department / Line *">
               <select
                 value={form.business_type || defaultDept || 'barbeque'}
                 onChange={e => handleDeptChange(e.target.value)}
@@ -1718,13 +1665,13 @@ function ProductFormModal({ product, categories, departments, existingProducts, 
               >
                 {departments.map(d => (
                   <option key={d.id} value={d.id}>
-                    {d.icon} {d.label}
+                    {d.label}
                   </option>
                 ))}
               </select>
             </FormField>
 
-            <FormField label="Kategorya *">
+            <FormField label="Category *">
               <select
                 value={form.category_id}
                 onChange={e => {
@@ -1737,7 +1684,7 @@ function ProductFormModal({ product, categories, departments, existingProducts, 
                 className="form-input font-medium"
               >
                 {categories.filter(c => getDeptOfCategory(c) === (form.business_type || defaultDept || 'barbeque')).length === 0 ? (
-                  <option value={0}>— Walang kategorya sa negosyong ito —</option>
+                  <option value={0}>— No categories in this department —</option>
                 ) : (
                   categories
                     .filter(c => getDeptOfCategory(c) === (form.business_type || defaultDept || 'barbeque'))
@@ -1762,24 +1709,30 @@ function ProductFormModal({ product, categories, departments, existingProducts, 
               }}
               className="form-input"
             >
-              <option value="">— Walang supplier / Sariling gawa —</option>
+              <option value="">— No supplier / In-house produced —</option>
               {suppliers.map(s => (
                 <option key={s.id} value={s.id}>{s.name}</option>
               ))}
             </select>
             {form.supplier_name && (
-              <p className="text-[11px] text-emerald-400 mt-1">✅ Supplier: {form.supplier_name}</p>
+              <p className="text-[11px] text-emerald-400 mt-1 flex items-center gap-1.5 font-medium">
+                <svg className="w-3.5 h-3.5 text-emerald-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
+                </svg>
+                <span>Supplier: {form.supplier_name}</span>
+              </p>
             )}
           </FormField>
 
           {/* ===================================================================== */}
-          {/* 🍚 BIGASAN BUSINESS SPECIFIC SECTION: Radio Button (per kilo, 5kg, 25kg) */}
+          {/* BIGASAN BUSINESS SPECIFIC SECTION: Radio Button (per kilo, 5kg, 25kg) */}
           {/* ===================================================================== */}
           {isRice && (
             <div className="p-3.5 rounded-xl bg-yellow-500/10 border border-yellow-500/30 space-y-3">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-bold text-yellow-300 uppercase tracking-wider flex items-center gap-1.5">
-                  <span>🍚</span> Uri ng Pagbabalot / Packaging (Pumili):
+                  <CategoryIcon name="rice" className="w-4 h-4 text-yellow-400" />
+                  <span>Rice Packaging Type (Select):</span>
                 </span>
                 <span className="text-[10px] text-yellow-400/80 bg-yellow-500/20 px-2 py-0.5 rounded-full font-semibold">
                   Bigasan Mode
@@ -1789,9 +1742,9 @@ function ProductFormModal({ product, categories, departments, existingProducts, 
               {/* Radio Button Options */}
               <div className="grid grid-cols-3 gap-2">
                 {[
-                  { id: 'per_kilo', label: 'per kilo', desc: 'Tingi / Kilo', badge: 'Decimal (kg)', icon: '⚖️' },
-                  { id: '5kg', label: '5kg Pack', desc: '5 Kilo Bag', badge: 'Whole pcs', icon: '🛍️' },
-                  { id: '25kg', label: '25kg Sako', desc: 'Buong Sako', badge: 'Whole pcs', icon: '🌾' },
+                  { id: 'per_kilo', label: 'per kilo', desc: 'Retail / Kilo', badge: 'Decimal (kg)' },
+                  { id: '5kg', label: '5kg Pack', desc: '5 Kilo Bag', badge: 'Whole pcs' },
+                  { id: '25kg', label: '25kg Sako', desc: 'Buong Sako', badge: 'Whole pcs' },
                 ].map(opt => {
                   const isSelected = ricePackaging === opt.id;
                   return (
@@ -1801,7 +1754,7 @@ function ProductFormModal({ product, categories, departments, existingProducts, 
                       className={`flex flex-col items-center justify-between p-2.5 rounded-xl border-2 transition-all cursor-pointer text-center ${
                         isSelected
                           ? 'border-yellow-400 bg-yellow-500/20 text-yellow-200 shadow-md shadow-yellow-500/10'
-                          : 'border-surface-700 bg-surface-900/60 text-surface-400 hover:border-surface-600'
+                          : 'border-surface-800/80 bg-surface-900/60 text-surface-400 hover:border-surface-600'
                       }`}
                     >
                       <input
@@ -1812,7 +1765,17 @@ function ProductFormModal({ product, categories, departments, existingProducts, 
                         onChange={() => handleSelectRicePackaging(opt.id as RicePackagingType)}
                         className="sr-only"
                       />
-                      <span className="text-lg mb-0.5">{opt.icon}</span>
+                      <div className="w-8 h-8 rounded-lg bg-surface-800 flex items-center justify-center mb-1 text-yellow-400">
+                        {opt.id === 'per_kilo' ? (
+                          <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 6l3 1m0 0l-3 9a5.002 5.002 0 006.001 0M6 7l3 9M6 7l6-2m6 2l3-1m-3 1l-3 9a5.002 5.002 0 006.001 0M18 7l3 9m-3-9l-6-2m0-2v2m0 16V5m0 16H9m3 0h3" />
+                          </svg>
+                        ) : (
+                          <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4" />
+                          </svg>
+                        )}
+                      </div>
                       <span className="text-xs font-bold text-surface-100">{opt.label}</span>
                       <span className="text-[10px] text-surface-400 leading-tight">{opt.desc}</span>
                       <span className={`text-[9px] font-semibold mt-1 px-1.5 py-0.2 rounded ${
@@ -1825,20 +1788,24 @@ function ProductFormModal({ product, categories, departments, existingProducts, 
                 })}
               </div>
 
-              <p className="text-[11px] text-yellow-300/80 bg-surface-900/80 px-2.5 py-1.5 rounded-lg border border-yellow-500/20">
-                💡 Ang <strong>{ricePackaging === 'per_kilo' ? 'per kilo (Tingi)' : ricePackaging === '5kg' ? '5kg Pack' : '25kg Sako'}</strong> ay may sariling Puhunan, Benta, at Stocks. Naka-save ang bawat packaging nang hiwalay.
+              <p className="text-[11px] text-yellow-300/80 bg-surface-900/80 px-2.5 py-1.5 rounded-lg border border-yellow-500/20 flex items-center gap-1.5">
+                <svg className="w-3.5 h-3.5 shrink-0 text-yellow-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                </svg>
+                <span>Ang <strong>{ricePackaging === 'per_kilo' ? 'per kilo (Retail)' : ricePackaging === '5kg' ? '5kg Pack' : '25kg Sako'}</strong> has its own independent Cost, SRP, and Stock quantity. Each packaging is managed separately.</span>
               </p>
             </div>
           )}
 
           {/* ===================================================================== */}
-          {/* 🥬 GULAYAN BUSINESS SPECIFIC SECTION: Per Unit (pcs vs kg)             */}
+          {/* GULAYAN BUSINESS SPECIFIC SECTION: Per Unit (pcs vs kg)             */}
           {/* ===================================================================== */}
           {isVegetables && (
             <div className="p-3.5 rounded-xl bg-green-500/10 border border-green-500/30 space-y-2.5">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-bold text-green-300 uppercase tracking-wider flex items-center gap-1.5">
-                  <span>🥬</span> Yunit ng Pagbenta (Per Unit):
+                  <CategoryIcon name="gulay" className="w-4 h-4 text-emerald-400" />
+                  <span>Selling Unit (Per Unit):</span>
                 </span>
                 <span className="text-[10px] text-green-400/80 bg-green-500/20 px-2 py-0.5 rounded-full font-semibold">
                   Gulayan Mode
@@ -1852,10 +1819,12 @@ function ProductFormModal({ product, categories, departments, existingProducts, 
                   className={`flex items-center justify-center gap-2 p-2.5 rounded-xl border-2 transition-all cursor-pointer ${
                     form.unit === 'kg'
                       ? 'border-green-400 bg-green-500/20 text-green-200 font-bold shadow-md shadow-green-500/10'
-                      : 'border-surface-700 bg-surface-900/60 text-surface-400 hover:border-surface-600'
+                      : 'border-surface-800/80 bg-surface-900/60 text-surface-400 hover:border-surface-600'
                   }`}
                 >
-                  <span className="text-lg">⚖️</span>
+                  <svg className="w-5 h-5 text-emerald-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 6l3 1m0 0l-3 9a5.002 5.002 0 006.001 0M6 7l3 9M6 7l6-2m6 2l3-1m-3 1l-3 9a5.002 5.002 0 006.001 0M18 7l3 9m-3-9l-6-2m0-2v2m0 16V5m0 16H9m3 0h3" />
+                  </svg>
                   <div className="text-left">
                     <div className="text-xs font-bold">Kilo (kg)</div>
                     <div className="text-[10px] opacity-75">Tinitimbang (Decimal)</div>
@@ -1868,43 +1837,51 @@ function ProductFormModal({ product, categories, departments, existingProducts, 
                   className={`flex items-center justify-center gap-2 p-2.5 rounded-xl border-2 transition-all cursor-pointer ${
                     form.unit !== 'kg'
                       ? 'border-green-400 bg-green-500/20 text-green-200 font-bold shadow-md shadow-green-500/10'
-                      : 'border-surface-700 bg-surface-900/60 text-surface-400 hover:border-surface-600'
+                      : 'border-surface-800/80 bg-surface-900/60 text-surface-400 hover:border-surface-600'
                   }`}
                 >
-                  <span className="text-lg">🌿</span>
+                  <svg className="w-5 h-5 text-emerald-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4" />
+                  </svg>
                   <div className="text-left">
-                    <div className="text-xs font-bold">Piraso / Tali (pcs)</div>
-                    <div className="text-[10px] opacity-75">Binibilang (Whole no.)</div>
+                    <div className="text-xs font-bold">Pieces / Bundle (pcs)</div>
+                    <div className="text-[10px] opacity-75">Counted units (Whole no.)</div>
                   </div>
                 </button>
               </div>
 
-              <p className="text-[11px] text-green-300/80 bg-surface-900/80 px-2.5 py-1.5 rounded-lg border border-green-500/20">
-                {form.unit === 'kg'
-                  ? '⚖️ Kilo mode: Pwede ang may decimal tulad ng 0.25 kg, 0.5 kg, o 1.75 kg sa POS at Inventory.'
-                  : '🌿 Piraso/Tali mode: Buong bilang lamang (1, 2, 3...) at walang decimal.'}
+              <p className="text-[11px] text-green-300/80 bg-surface-900/80 px-2.5 py-1.5 rounded-lg border border-green-500/20 flex items-center gap-1.5">
+                <svg className="w-3.5 h-3.5 shrink-0 text-emerald-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                </svg>
+                <span>{form.unit === 'kg'
+                  ? 'Decimal unit mode: Quantities like 0.25 kg, 0.5 kg, or 1.75 kg are supported in POS and Inventory.'
+                  : 'Piece mode: Whole integer quantities only (1, 2, 3...) with no decimals.'}</span>
               </p>
             </div>
           )}
 
           {/* ===================================================================== */}
-          {/* 📦 BULTO/PACK CALCULATOR: Cost Price (Bulto) & Buying Qty               */}
+          {/* BULTO/PACK CALCULATOR: Cost Price (Bulto) & Buying Qty               */}
           {/* ===================================================================== */}
           {!isRice && !isVegetables && (
-            <div className="p-3 rounded-xl bg-surface-900/80 border border-surface-700/60 space-y-2.5">
+            <div className="p-3 rounded-xl bg-surface-900/80 border border-surface-800/40 space-y-2.5">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-bold text-surface-200 flex items-center gap-1.5">
-                  <span>📦</span> Bulto / Pack Calculator (Opsyonal):
+                  <svg className="w-4 h-4 text-surface-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4" />
+                  </svg>
+                  <span>Bulk / Pack Calculator (Optional):</span>
                 </span>
                 <span className="text-[10px] text-surface-400">
-                  Auto-compute sa Cost per pc
+                  Auto-computes Cost per unit
                 </span>
               </div>
 
               <div className="grid grid-cols-2 gap-2.5">
                 <div>
                   <label className="block text-[11px] font-semibold text-surface-400 mb-1">
-                    Cost Price (Bili sa Bulto / Pack)
+                    Bulk Purchase Cost (₱)
                   </label>
                   <div className="relative">
                     <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-surface-500 text-xs">₱</span>
@@ -1921,7 +1898,7 @@ function ProductFormModal({ product, categories, departments, existingProducts, 
                           setForm(f => ({ ...f, cost_price: perPc }));
                         }
                       }}
-                      placeholder="hal. 235.00"
+                      placeholder="e.g. 235.00"
                       className="form-input pl-6 text-xs"
                     />
                   </div>
@@ -1929,7 +1906,7 @@ function ProductFormModal({ product, categories, departments, existingProducts, 
 
                 <div>
                   <label className="block text-[11px] font-semibold text-surface-400 mb-1">
-                    Buying Qty (Dami sa Bulto)
+                    Quantity in Bulk Pack
                   </label>
                   <input
                     type="number"
@@ -1949,7 +1926,7 @@ function ProductFormModal({ product, categories, departments, existingProducts, 
                         }));
                       }
                     }}
-                    placeholder="hal. 12 pcs"
+                    placeholder="e.g. 12 pcs"
                     className="form-input text-xs"
                   />
                 </div>
@@ -1962,20 +1939,20 @@ function ProductFormModal({ product, categories, departments, existingProducts, 
             <FormField
               label={
                 isRice
-                  ? `Puhunan (${ricePackaging === 'per_kilo' ? 'bawat Kilo' : ricePackaging === '5kg' ? 'bawat 5kg Pack' : 'bawat 25kg Sako'}) *`
+                  ? `Unit Cost (${ricePackaging === 'per_kilo' ? 'per kg' : ricePackaging === '5kg' ? 'per 5kg pack' : 'per 25kg sack'}) *`
                   : isVegetables
-                  ? `Puhunan (${form.unit === 'kg' ? 'bawat Kilo' : 'bawat Piraso/Tali'}) *`
-                  : 'Cost per pc (Puhunan Bawat Piraso) *'
+                  ? `Cost Price (${form.unit === 'kg' ? 'per kg' : 'per piece/bundle'}) *`
+                  : 'Unit Cost Price (Cost per pc) *'
               }
               hint={
                 typeof bundleCost === 'number' && typeof bundleQty === 'number' && bundleQty > 0
                   ? `₱${bundleCost} ÷ ${bundleQty} pcs`
                   : isRice && ricePackaging === 'per_kilo'
-                  ? 'hal. ₱43.00'
+                  ? 'e.g. ₱43.00'
                   : isRice && ricePackaging === '5kg'
-                  ? 'hal. ₱214.00'
+                  ? 'e.g. ₱214.00'
                   : isRice && ricePackaging === '25kg'
-                  ? 'hal. ₱1,070.00'
+                  ? 'e.g. ₱1,070.00'
                   : undefined
               }
             >
@@ -2003,21 +1980,24 @@ function ProductFormModal({ product, categories, departments, existingProducts, 
             </FormField>
 
             {isSupply ? (
-              <FormField label="Selling Price" hint="Hindi applicable sa Supply type">
+              <FormField label="Selling Price" hint="Not applicable for supply items">
                 <div className="form-input bg-surface-900/60 text-surface-500 italic text-sm flex items-center gap-2">
-                  <span>🚫</span> Hindi ibinebenta
+                  <svg className="w-4 h-4 text-surface-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M18.364 18.364A9 9 0 005.636 5.636m12.728 12.728A9 9 0 015.636 5.636m12.728 12.728L5.636 5.636" />
+                  </svg>
+                  <span>Not for retail sale</span>
                 </div>
               </FormField>
             ) : (
               <FormField
                 label={
                   isRice
-                    ? `Benta sa POS (${ricePackaging === 'per_kilo' ? 'bawat Kilo' : ricePackaging === '5kg' ? 'bawat 5kg Pack' : 'bawat 25kg Sako'}) *`
+                    ? `Selling Price (${ricePackaging === 'per_kilo' ? 'per kg' : ricePackaging === '5kg' ? 'per 5kg pack' : 'per 25kg sack'}) *`
                     : isVegetables
-                    ? `Benta sa POS (${form.unit === 'kg' ? 'bawat Kilo' : 'bawat Piraso/Tali'}) *`
-                    : 'Selling Price (Benta sa POS) *'
+                    ? `Retail SRP (${form.unit === 'kg' ? 'per kg' : 'per piece/bundle'}) *`
+                    : 'Selling Price (POS Retail SRP) *'
                 }
-                hint={isRice && ricePackaging === 'per_kilo' ? 'hal. ₱54.00' : isRice && ricePackaging === '5kg' ? 'hal. ₱270.00' : isRice && ricePackaging === '25kg' ? 'hal. ₱1,350.00' : undefined}
+                hint={isRice && ricePackaging === 'per_kilo' ? 'e.g. ₱54.00' : isRice && ricePackaging === '5kg' ? 'e.g. ₱270.00' : isRice && ricePackaging === '25kg' ? 'e.g. ₱1,350.00' : undefined}
               >
                 <input
                   type="number"
@@ -2048,8 +2028,10 @@ function ProductFormModal({ product, categories, departments, existingProducts, 
           {!isSupply && form.selling_price > 0 && form.cost_price > 0 && (
             <div className="text-[11px] font-bold text-emerald-400 flex items-center justify-between px-3 py-1.5 bg-emerald-500/10 border border-emerald-500/20 rounded-xl">
               <span className="flex items-center gap-1.5">
-                <span>💰</span>
-                <span>Kita bawat piraso: {formatCurrency(form.selling_price - form.cost_price)}</span>
+                <svg className="w-3.5 h-3.5 text-emerald-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6" />
+                </svg>
+                <span>Profit per unit: {formatCurrency(form.selling_price - form.cost_price)}</span>
               </span>
               <span className="bg-emerald-500/20 px-2 py-0.5 rounded-full text-emerald-300">
                 +{(((form.selling_price - form.cost_price) / form.selling_price) * 100).toFixed(1)}% margin
@@ -2058,19 +2040,19 @@ function ProductFormModal({ product, categories, departments, existingProducts, 
           )}
 
           {/* ── Initial Stocks & Remaining Stocks Inputs ── */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4 p-3 rounded-xl bg-surface-900/40 border border-surface-700/50">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4 p-3 rounded-xl bg-surface-900/40 border border-surface-800/40">
             <FormField
               label={
                 isRice
-                  ? `Panimulang Stock (Initial - ${ricePackaging === 'per_kilo' ? 'Kilo' : ricePackaging === '5kg' ? '5kg Packs' : 'Sako'})`
+                  ? `Initial Stock (${ricePackaging === 'per_kilo' ? 'kg' : ricePackaging === '5kg' ? '5kg Packs' : 'Sacks'})`
                   : isVegetables
-                  ? `Panimulang Stock (${form.unit === 'kg' ? 'Kilo' : 'Piraso/Tali'})`
-                  : 'Panimulang Stock (Initial Stock)'
+                  ? `Initial Stock (${form.unit === 'kg' ? 'kg' : 'pcs/bundle'})`
+                  : 'Initial Stock Count'
               }
               hint={
                 (isRice && ricePackaging === 'per_kilo') || (isVegetables && form.unit === 'kg')
-                  ? 'Decimal (hal. 25.00 o 50.00 kg)'
-                  : 'Buong bilang (hal. 80 pcs o 5 sako)'
+                  ? 'Decimal (e.g. 25.00 or 50.00 kg)'
+                  : 'Whole numbers (e.g. 80 pcs or 5 sacks)'
               }
             >
               <input
@@ -2098,15 +2080,15 @@ function ProductFormModal({ product, categories, departments, existingProducts, 
             <FormField
               label={
                 isRice
-                  ? `Kasalukuyang Stock (Remaining - ${ricePackaging === 'per_kilo' ? 'Kilo' : ricePackaging === '5kg' ? '5kg Packs' : 'Sako'})`
+                  ? `Current Stock (${ricePackaging === 'per_kilo' ? 'kg' : ricePackaging === '5kg' ? '5kg Packs' : 'Sacks'})`
                   : isVegetables
-                  ? `Kasalukuyang Stock (${form.unit === 'kg' ? 'Kilo' : 'Piraso/Tali'})`
-                  : 'Kasalukuyang Stock (Remaining / On-Hand)'
+                  ? `Current Stock (${form.unit === 'kg' ? 'kg' : 'pcs/bundle'})`
+                  : 'Current Stock (On-Hand)'
               }
               hint={
                 (isRice && ricePackaging === 'per_kilo') || (isVegetables && form.unit === 'kg')
-                  ? 'Aktwal na natira (hal. 24.50 kg)'
-                  : 'Aktwal na natira (hal. 80 pcs o 4 sako)'
+                  ? 'Actual remaining (e.g. 24.50 kg)'
+                  : 'Actual remaining (e.g. 80 pcs or 4 sacks)'
               }
             >
               <input
@@ -2134,7 +2116,7 @@ function ProductFormModal({ product, categories, departments, existingProducts, 
 
           {/* Unit Selector for Groceries & Barbeque (Non-Rice, Non-Vegetables) */}
           {!isRice && !isVegetables && (
-            <FormField label="Unit (Yunit ng Paninda)">
+            <FormField label="Inventory Unit of Measure">
               <select
                 value={form.unit || (isGroceries ? 'pcs' : 'sticks')}
                 onChange={e => setForm(f => ({ ...f, unit: e.target.value }))}
@@ -2195,8 +2177,8 @@ function ProductFormModal({ product, categories, departments, existingProducts, 
 
           {/* Live Profit Preview - only show for Products */}
           {!isSupply && (
-            <div className="p-3 rounded-xl bg-surface-900/60 border border-surface-700/50 flex items-center justify-between text-xs sm:text-sm">
-              <span className="text-surface-400">Tantiya ng Tubo (Estimated Profit):</span>
+            <div className="p-3 rounded-xl bg-surface-900/60 border border-surface-800/40 flex items-center justify-between text-xs sm:text-sm">
+              <span className="text-surface-400">Estimated Profit Margin:</span>
               <span className={`font-semibold ${form.selling_price - form.cost_price >= 0 ? 'text-success-400' : 'text-danger-400'}`}>
                 {formatCurrency(form.selling_price - form.cost_price)}
                 {form.selling_price > 0 && ` (${(((form.selling_price - form.cost_price) / form.selling_price) * 100).toFixed(1)}% margin)`}

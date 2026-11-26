@@ -12,6 +12,8 @@ import { addPendingMutation, removeMutationByTempId } from '../../db/mutationRep
 import { useSyncStore } from '../../features/sync/syncStore';
 import { formatCurrency } from '../../utils/currency';
 import { formatDate, getTodayStr, SYSTEM_START_DATE } from '../../utils/date';
+import { BusinessFilterRibbon } from '../../components/common/BusinessFilterRibbon';
+import { getAllBusinessDepartments } from '../../utils/businessStorage';
 import type { Expense } from '../../types/inventory';
 
 export function ExpensesPage() {
@@ -24,6 +26,7 @@ export function ExpensesPage() {
   const [deleteConfirm, setDeleteConfirm] = useState<Expense | null>(null);
 
   // Filters
+  const [selectedBusiness, setSelectedBusiness] = useState<string>('all');
   const [dateFrom, setDateFrom] = useState(() => {
     const today = getTodayStr();
     return today < SYSTEM_START_DATE ? SYSTEM_START_DATE : today;
@@ -63,7 +66,7 @@ export function ExpensesPage() {
         const localAll = await getAllExpenses();
         setAllExpenses(localAll);
       } catch (localErr) {
-        setError(localErr instanceof Error ? localErr.message : 'Nabigong kunin ang mga tala ng gastos');
+        setError(localErr instanceof Error ? localErr.message : 'Failed to load expense records');
       }
     } finally {
       setLoading(false);
@@ -110,9 +113,25 @@ export function ExpensesPage() {
     }
   };
 
+  // Business counts badge mapping
+  const businessCounts = useMemo(() => {
+    const counts: Record<string, number> = { all: allExpenses.length };
+    allExpenses.forEach(e => {
+      const b = e.business_type || 'all';
+      counts[b] = (counts[b] || 0) + 1;
+    });
+    return counts;
+  }, [allExpenses]);
+
   // Filtered expenses based on all criteria
   const filteredExpenses = useMemo(() => {
     return allExpenses.filter(exp => {
+      // Business filter
+      if (selectedBusiness !== 'all') {
+        const b = exp.business_type || 'all';
+        if (b !== selectedBusiness) return false;
+      }
+
       // Date range filter
       if (dateFrom && exp.expense_date < dateFrom) return false;
       if (dateTo && exp.expense_date > dateTo) return false;
@@ -135,7 +154,7 @@ export function ExpensesPage() {
 
       return true;
     });
-  }, [allExpenses, dateFrom, dateTo, selectedCategory, selectedSource, searchQuery]);
+  }, [allExpenses, selectedBusiness, dateFrom, dateTo, selectedCategory, selectedSource, searchQuery]);
 
   // Pagination slice
   const totalPages = Math.max(1, Math.ceil(filteredExpenses.length / itemsPerPage));
@@ -163,7 +182,7 @@ export function ExpensesPage() {
     filteredExpenses.forEach(e => {
       map.set(e.category, (map.get(e.category) || 0) + (Number(e.amount) || 0));
     });
-    let maxCat = 'Walang Data';
+    let maxCat = 'No Data';
     let maxAmt = 0;
     map.forEach((amt, cat) => {
       if (amt > maxAmt) {
@@ -199,14 +218,14 @@ export function ExpensesPage() {
 
   // Quick Templates
   const quickTemplates = [
-    { label: '🧊 Yelo', category: 'Supplies', desc: 'Yelo (Ice)', amount: 30 },
-    { label: '🛍️ Plastic Bags', category: 'Supplies', desc: 'Plastic Bags / Sando', amount: 25 },
-    { label: '🥪 Merienda', category: 'Meals', desc: 'Staff Merienda', amount: 100 },
-    { label: '🪵 Uling / Gas', category: 'Supplies', desc: 'Uling (Charcoal)', amount: 100 },
-    { label: '🛵 Pamasahe', category: 'Transportation', desc: 'Pamasahe / Delivery', amount: 50 },
-    { label: '📱 Paload', category: 'Utilities', desc: 'Mobile Load / Internet', amount: 50 },
-    { label: '🏠 Upa sa Tindahan', category: 'Rent', desc: 'Arawang Upa / Rent', amount: 400 },
-    { label: '💡 Kuryente', category: 'Utilities', desc: 'Kuryente / Electricity', amount: 300 },
+    { label: 'Yelo', category: 'Supplies', desc: 'Yelo (Ice)', amount: 30 },
+    { label: 'Plastic Bags', category: 'Supplies', desc: 'Plastic Bags / Sando', amount: 25 },
+    { label: 'Merienda', category: 'Meals', desc: 'Staff Merienda', amount: 100 },
+    { label: 'Charcoal / Gas', category: 'Supplies', desc: 'Charcoal (Uling)', amount: 100 },
+    { label: 'Pamasahe', category: 'Transportation', desc: 'Pamasahe / Delivery', amount: 50 },
+    { label: 'Paload', category: 'Utilities', desc: 'Mobile Load / Internet', amount: 50 },
+    { label: 'Store Rent', category: 'Rent', desc: 'Daily Store Rent', amount: 400 },
+    { label: 'Kuryente', category: 'Utilities', desc: 'Kuryente / Electricity', amount: 300 },
   ];
 
   const handleQuickAdd = (tpl: typeof quickTemplates[0]) => {
@@ -225,11 +244,11 @@ export function ExpensesPage() {
   // Export to CSV
   const handleExportCSV = () => {
     if (filteredExpenses.length === 0) {
-      alert('Walang mga tala ng gastos na mai-export.');
+      alert('No expense records available to export.');
       return;
     }
 
-    const headers = ['#', 'Petsa', 'Kategorya', 'Deskripsyon', 'Pinagkunan', 'Halaga (PHP)'];
+    const headers = ['#', 'Date', 'Category', 'Description', 'Funding Source', 'Amount (PHP)'];
     const rows = filteredExpenses.map((exp, idx) => {
       const isDrawer = exp.description.includes('[Petty Cash]');
       const cleanDesc = exp.description.replace('[Petty Cash]', '').replace('[Bulsa]', '').trim();
@@ -238,7 +257,7 @@ export function ExpensesPage() {
         exp.expense_date,
         `"${exp.category.replace(/"/g, '""')}"`,
         `"${cleanDesc.replace(/"/g, '""')}"`,
-        isDrawer ? 'Kaha / Pondo (Petty Cash)' : 'Sariling Bulsa / Bank',
+        isDrawer ? 'Cash Drawer (Petty Cash)' : 'External Fund / Bank',
         Number(exp.amount).toFixed(2),
       ];
     });
@@ -247,17 +266,17 @@ export function ExpensesPage() {
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
-    const fromStr = dateFrom || 'simula';
-    const toStr = dateTo || 'ngayon';
+    const fromStr = dateFrom || 'start';
+    const toStr = dateTo || 'Today';
     link.href = url;
-    link.setAttribute('download', `Expense_Report_${fromStr}_hanggang_${toStr}.csv`);
+    link.setAttribute('download', `Expense_Report_${fromStr}_to_${toStr}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
     URL.revokeObjectURL(url);
   };
 
-  async function handleSave(data: { category: string; description: string; amount: number; expense_date: string }) {
+  async function handleSave(data: { category: string; business_type?: string; description: string; amount: number; expense_date: string }) {
     try {
       if (editing) {
         if (editing.id > 0) {
@@ -272,11 +291,11 @@ export function ExpensesPage() {
               payload: data,
               entityId: editing.id,
             });
-            setNoticeMsg('Na-update offline! Awtomatikong magsi-sync kapag konektado sa laptop server.');
+            setNoticeMsg('Updated offline! Will automatically sync when server is connected.');
           }
         } else {
           await saveLocalExpense({ ...editing, ...data, is_pending: true });
-          setNoticeMsg('Na-update offline! Awtomatikong magsi-sync kapag konektado sa laptop server.');
+          setNoticeMsg('Updated offline! Will automatically sync when server is connected.');
         }
       } else {
         try {
@@ -289,6 +308,7 @@ export function ExpensesPage() {
           const newExp: Expense & { is_pending?: boolean } = {
             id: tempId,
             category: data.category,
+            business_type: data.business_type || 'all',
             description: data.description,
             amount: data.amount,
             expense_date: data.expense_date,
@@ -303,7 +323,7 @@ export function ExpensesPage() {
             payload: data,
             tempId,
           });
-          setNoticeMsg('Nai-save offline! Awtomatikong magsi-sync kapag konektado sa laptop server.');
+          setNoticeMsg('Saved offline! Will automatically sync when server is connected.');
         }
       }
       useSyncStore.getState().refreshCounts();
@@ -331,7 +351,7 @@ export function ExpensesPage() {
             payload: {},
             entityId: deleteConfirm.id,
           });
-          setNoticeMsg('Na-delete offline! Awtomatikong magsi-sync kapag konektado sa laptop server.');
+          setNoticeMsg('Deleted offline! Will automatically sync when connected to server.');
         }
       } else {
         await deleteLocalExpense(deleteConfirm.id);
@@ -339,7 +359,7 @@ export function ExpensesPage() {
       }
       useSyncStore.getState().refreshCounts();
     } catch (err) {
-      alert(err instanceof Error ? err.message : 'Nabigong burahin ang gastos');
+      alert(err instanceof Error ? err.message : 'Failed to delete expense');
     } finally {
       setDeleteConfirm(null);
       loadExpenses();
@@ -349,121 +369,18 @@ export function ExpensesPage() {
   return (
     <div className="flex-1 min-h-0 flex flex-col gap-2 p-1 sm:p-2 animate-fade-in">
 
-      {/* ── HEADER & ACTIONS ── */}
+      {/* ── ROW 1: Compact Title & Period Quick-Tabs ── */}
       <div className="flex-shrink-0 flex items-center justify-between gap-2 flex-wrap">
-        <div>
-          <div className="flex items-center gap-2">
-            <span className="text-xl">📊</span>
+        <div className="flex items-center gap-2 flex-wrap">
+          <div className="flex items-center gap-1.5">
+            <svg className="w-5 h-5 text-primary-400" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" /></svg>
             <h1 className="text-base sm:text-lg font-black text-surface-100 tracking-tight">
-              Expense Report & Audit Ledger
+              Expenses & Disbursements
             </h1>
           </div>
-          <p className="text-[11px] text-surface-400">
-            Pangkalahatang talaan ng lahat ng operational expenses, pondo, at petty cash ng tindahan
-          </p>
-        </div>
 
-        <div className="flex items-center gap-1.5 flex-wrap">
-          <button
-            type="button"
-            onClick={handleExportCSV}
-            className="h-8 px-2.5 rounded-xl bg-surface-800 hover:bg-surface-700 text-surface-200 hover:text-white border border-surface-700 text-xs font-bold transition-all shadow-xs flex items-center gap-1.5 cursor-pointer active:scale-95"
-            title="I-download bilang CSV report"
-          >
-            <span>📥</span>
-            <span>Export CSV</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              setEditing(null);
-              setShowForm(true);
-            }}
-            className="h-8 px-3 rounded-xl bg-primary-600 hover:bg-primary-500 text-white text-xs font-bold transition-all shadow-md flex items-center gap-1.5 cursor-pointer active:scale-95"
-          >
-            <span>➕</span>
-            <span>Magtala ng Gastos</span>
-          </button>
-        </div>
-      </div>
-
-      {/* ── KPI ANALYTICAL CARDS ── */}
-      <div className="flex-shrink-0 grid grid-cols-2 lg:grid-cols-4 gap-2">
-        {/* Card 1: Today's Expenses */}
-        <div className="p-2 sm:p-2.5 rounded-xl bg-surface-900 border border-surface-700/60 shadow-xs flex flex-col justify-between">
-          <div className="flex items-center justify-between">
-            <span className="text-[10px] font-bold text-surface-400 uppercase tracking-wider">
-              Gastos Ngayong Araw
-            </span>
-            <span className="text-[9px] px-1.5 py-0.2 rounded bg-amber-500/20 text-amber-300 font-bold">
-              {todayItems.length} tala
-            </span>
-          </div>
-          <p className="text-base sm:text-lg font-black text-amber-300 mt-1 truncate">
-            {formatCurrency(todayTotal)}
-          </p>
-          <span className="text-[9px] text-surface-500 truncate">
-            {formatDate(todayStr)}
-          </span>
-        </div>
-
-        {/* Card 2: Filtered Period Total */}
-        <div className="p-2 sm:p-2.5 rounded-xl bg-surface-900 border border-surface-700/60 shadow-xs flex flex-col justify-between">
-          <div className="flex items-center justify-between">
-            <span className="text-[10px] font-bold text-surface-400 uppercase tracking-wider">
-              Gastos sa Panahon
-            </span>
-            <span className="text-[9px] px-1.5 py-0.2 rounded bg-rose-500/20 text-rose-300 font-bold">
-              {filteredExpenses.length} tala
-            </span>
-          </div>
-          <p className="text-base sm:text-lg font-black text-rose-400 mt-1 truncate">
-            {formatCurrency(filteredTotal)}
-          </p>
-          <span className="text-[9px] text-surface-500 truncate">
-            {dateFrom && dateTo ? `${formatDate(dateFrom)} hanggang ${formatDate(dateTo)}` : 'Lahat ng talaan'}
-          </span>
-        </div>
-
-        {/* Card 3: Top Category */}
-        <div className="p-2 sm:p-2.5 rounded-xl bg-surface-900 border border-surface-700/60 shadow-xs flex flex-col justify-between">
-          <div className="flex items-center justify-between">
-            <span className="text-[10px] font-bold text-surface-400 uppercase tracking-wider">
-              Pinakamalaking Kategorya
-            </span>
-            <span className="text-sm">🏷️</span>
-          </div>
-          <p className="text-sm sm:text-base font-extrabold text-surface-100 mt-1 truncate">
-            {topCategory.name}
-          </p>
-          <span className="text-[9px] text-amber-400 font-bold truncate">
-            {topCategory.amount > 0 ? formatCurrency(topCategory.amount) : '₱0.00'}
-          </span>
-        </div>
-
-        {/* Card 4: All-Time Total */}
-        <div className="p-2 sm:p-2.5 rounded-xl bg-surface-900 border border-surface-700/60 shadow-xs flex flex-col justify-between">
-          <div className="flex items-center justify-between">
-            <span className="text-[10px] font-bold text-surface-400 uppercase tracking-wider">
-              Kabuuang Gastos (System)
-            </span>
-            <span className="text-sm">🏦</span>
-          </div>
-          <p className="text-base sm:text-lg font-black text-surface-200 mt-1 truncate">
-            {formatCurrency(allTimeTotal)}
-          </p>
-          <span className="text-[9px] text-surface-500 truncate">
-            {allExpenses.length} pangkalahatang tala
-          </span>
-        </div>
-      </div>
-
-      {/* ── FILTER & SEARCH RIBBON ── */}
-      <div className="flex-shrink-0 p-2 sm:p-2.5 rounded-xl bg-surface-900/90 border border-surface-700/60 shadow-xs space-y-2">
-        <div className="flex items-center gap-1.5 flex-wrap">
-          {/* Quick Preset Buttons */}
-          <div className="flex items-center gap-1 bg-surface-950 p-1 rounded-lg border border-surface-800">
+          {/* Inlined Period Preset Tabs */}
+          <div className="flex items-center gap-1 bg-surface-900/90 p-0.5 rounded-lg border border-surface-800/60 ml-1">
             <button
               type="button"
               onClick={() => handleSetPreset('today')}
@@ -473,28 +390,28 @@ export function ExpensesPage() {
                   : 'text-surface-400 hover:text-surface-200'
               }`}
             >
-              ⚡ Ngayon
+              Today
             </button>
             <button
               type="button"
               onClick={() => handleSetPreset('yesterday')}
               className="px-2 py-0.5 rounded text-[10px] font-bold text-surface-400 hover:text-surface-200 cursor-pointer transition-all"
             >
-              📅 Kahapon
+              Yesterday
             </button>
             <button
               type="button"
               onClick={() => handleSetPreset('this_week')}
-              className="px-2 py-0.5 rounded text-[10px] font-bold text-surface-400 hover:text-surface-200 cursor-pointer transition-all"
+              className="px-2 py-0.5 rounded text-[10px] font-bold text-surface-400 hover:text-surface-200 cursor-pointer transition-all hidden xs:inline-block"
             >
-              📆 Linggo
+              This Week
             </button>
             <button
               type="button"
               onClick={() => handleSetPreset('this_month')}
               className="px-2 py-0.5 rounded text-[10px] font-bold text-surface-400 hover:text-surface-200 cursor-pointer transition-all"
             >
-              🗓️ Buwan
+              This Month
             </button>
             <button
               type="button"
@@ -505,181 +422,246 @@ export function ExpensesPage() {
                   : 'text-surface-400 hover:text-surface-200'
               }`}
             >
-              🗂️ Lahat
+              All Time
             </button>
           </div>
+        </div>
 
-          {/* Date Pickers */}
-          <div className="flex items-center gap-1 bg-surface-950 px-2 py-1 rounded-lg border border-surface-800">
-            <span className="text-[10px] text-surface-400 font-bold">Mula:</span>
-            <input
-              type="date"
-              value={dateFrom}
-              min={SYSTEM_START_DATE}
-              onChange={e => {
-                const val = e.target.value && e.target.value < SYSTEM_START_DATE ? SYSTEM_START_DATE : e.target.value;
-                setDateFrom(val);
-                setCurrentPage(1);
-              }}
-              className="bg-transparent text-[11px] text-surface-100 font-bold focus:outline-none cursor-pointer w-[110px]"
-            />
-          </div>
-
-          <div className="flex items-center gap-1 bg-surface-950 px-2 py-1 rounded-lg border border-surface-800">
-            <span className="text-[10px] text-surface-400 font-bold">Hanggang:</span>
-            <input
-              type="date"
-              value={dateTo}
-              min={SYSTEM_START_DATE}
-              onChange={e => {
-                const val = e.target.value && e.target.value < SYSTEM_START_DATE ? SYSTEM_START_DATE : e.target.value;
-                setDateTo(val);
-                setCurrentPage(1);
-              }}
-              className="bg-transparent text-[11px] text-surface-100 font-bold focus:outline-none cursor-pointer w-[110px]"
-            />
-          </div>
-
-          {/* Category Dropdown */}
-          <select
-            value={selectedCategory}
-            onChange={e => {
-              setSelectedCategory(e.target.value);
-              setCurrentPage(1);
-            }}
-            className="h-7 px-2 rounded-lg bg-surface-950 border border-surface-800 text-surface-200 text-xs font-semibold focus:outline-none cursor-pointer"
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={handleExportCSV}
+            className="h-7 px-2.5 rounded-lg bg-surface-800 hover:bg-surface-700 text-surface-200 hover:text-white border border-surface-800/60 text-[11px] font-bold transition-all shadow-xs flex items-center gap-1 cursor-pointer active:scale-95"
+            title="Export CSV report"
           >
-            <option value="ALL">🏷️ Lahat ng Kategorya</option>
-            <option value="Supplies">📦 Supplies</option>
-            <option value="Meals">🥪 Meals / Food</option>
-            <option value="Transportation">🛵 Transportation</option>
-            <option value="Utilities">💡 Utilities</option>
-            <option value="Rent">🏠 Rent</option>
-            <option value="Maintenance">🔧 Maintenance</option>
-            <option value="Salary">👥 Salary</option>
-            <option value="Equipment">⚙️ Equipment</option>
-            <option value="Other">Iba pa (Other)</option>
-          </select>
-
-          {/* Source Dropdown */}
-          <select
-            value={selectedSource}
-            onChange={e => {
-              setSelectedSource(e.target.value as any);
-              setCurrentPage(1);
-            }}
-            className="h-7 px-2 rounded-lg bg-surface-950 border border-surface-800 text-surface-200 text-xs font-semibold focus:outline-none cursor-pointer"
-          >
-            <option value="ALL">💵 Lahat ng Pinagkunan</option>
-            <option value="DRAWER">💵 Mula sa Kaha (Petty Cash)</option>
-            <option value="POCKET">💼 Sariling Bulsa / Bank</option>
-          </select>
-
-          {/* Search Input */}
-          <div className="flex-1 min-w-[140px] relative">
-            <input
-              type="text"
-              value={searchQuery}
-              placeholder="🔍 Maghanap ng gastos o kategorya..."
-              onChange={e => {
-                setSearchQuery(e.target.value);
-                setCurrentPage(1);
-              }}
-              className="w-full h-7 pl-2 pr-6 rounded-lg bg-surface-950 border border-surface-800 text-surface-100 text-xs focus:outline-none focus:border-primary-500"
-            />
-            {searchQuery && (
-              <button
-                type="button"
-                onClick={() => setSearchQuery('')}
-                className="absolute right-2 top-1/2 -translate-y-1/2 text-surface-400 hover:text-white text-xs cursor-pointer"
-              >
-                ✕
-              </button>
-            )}
-          </div>
+            <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" /></svg>
+            <span className="hidden sm:inline">Export</span> CSV
+          </button>
 
           <button
             type="button"
-            onClick={() => setShowQuickPills(p => !p)}
-            className="h-7 px-2 rounded-lg bg-surface-950 border border-surface-800 text-[10px] text-surface-400 hover:text-primary-400 flex items-center gap-1 cursor-pointer shrink-0"
+            onClick={() => {
+              setEditing(null);
+              setShowForm(true);
+            }}
+            className="h-7 px-3 rounded-lg bg-primary-600 hover:bg-primary-500 text-white text-[11px] font-bold transition-all shadow-xs flex items-center gap-1 cursor-pointer active:scale-95"
           >
-            <span>⚡ Mabilisang Chips</span>
-            <span>{showQuickPills ? '▲' : '▼'}</span>
+            <span>+ Record Expense</span>
           </button>
         </div>
-
-        {/* Collapsible Quick-Add Template Pills */}
-        {showQuickPills && (
-          <div className="pt-2 border-t border-surface-800/80 flex flex-wrap gap-1.5 animate-fade-in">
-            {quickTemplates.map(tpl => (
-              <button
-                key={tpl.desc}
-                type="button"
-                onClick={() => handleQuickAdd(tpl)}
-                className="px-2 py-1 rounded-lg bg-surface-950 hover:bg-surface-800 border border-surface-800 hover:border-primary-500/50 text-surface-200 text-[11px] font-medium transition-all shadow-xs flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
-              >
-                <span>{tpl.label}</span>
-                <span className="text-emerald-400 font-bold">({formatCurrency(tpl.amount)})</span>
-              </button>
-            ))}
-          </div>
-        )}
       </div>
 
+      {/* ── ROW 2: Multi-business Department Ribbon Filter ── */}
+      <BusinessFilterRibbon
+        selectedBusiness={selectedBusiness}
+        onChange={setSelectedBusiness}
+        counts={businessCounts}
+        className="w-full shrink-0"
+      />
+
+      {/* ── ROW 3: Single Unified Search, Filter Dropdowns & Inlined Metrics Bar ── */}
+      <div className="flex-shrink-0 flex items-center gap-1.5 flex-nowrap overflow-x-auto no-scrollbar">
+        {/* Search Input */}
+        <div className="relative flex-1 min-w-[130px] max-w-xs">
+          <svg className="absolute left-2 top-1/2 -translate-y-1/2 w-3 h-3 text-surface-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+          </svg>
+          <input
+            type="text"
+            value={searchQuery}
+            placeholder="Search expense, ref, staff..."
+            onChange={e => {
+              setSearchQuery(e.target.value);
+              setCurrentPage(1);
+            }}
+            className="w-full h-7 pl-7 pr-6 text-[11px] rounded-lg bg-surface-900 border border-surface-800/60 text-surface-100 placeholder-surface-500 focus:outline-none focus:border-primary-500"
+          />
+          {searchQuery && (
+            <button
+              type="button"
+              onClick={() => setSearchQuery('')}
+              className="absolute right-2 top-1/2 -translate-y-1/2 text-surface-400 hover:text-white text-xs cursor-pointer"
+            >
+              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" /></svg>
+            </button>
+          )}
+        </div>
+
+        {/* Category Dropdown */}
+        <select
+          value={selectedCategory}
+          onChange={e => {
+            setSelectedCategory(e.target.value);
+            setCurrentPage(1);
+          }}
+          className="h-7 px-2 rounded-lg bg-surface-900 border border-surface-800/60 text-surface-200 text-[11px] font-semibold focus:outline-none cursor-pointer shrink-0 max-w-[140px] truncate"
+        >
+          <option value="ALL">All Categories</option>
+          <option value="Supplies">Supplies</option>
+          <option value="Meals">Meals / Food</option>
+          <option value="Transportation">Transportation</option>
+          <option value="Utilities">Utilities</option>
+          <option value="Rent">Rent</option>
+          <option value="Maintenance">Maintenance</option>
+          <option value="Salary">Salary</option>
+          <option value="Equipment">Equipment</option>
+          <option value="Other">Other Misc</option>
+        </select>
+
+        {/* Source Dropdown */}
+        <select
+          value={selectedSource}
+          onChange={e => {
+            setSelectedSource(e.target.value as any);
+            setCurrentPage(1);
+          }}
+          className="h-7 px-2 rounded-lg bg-surface-900 border border-surface-800/60 text-surface-200 text-[11px] font-semibold focus:outline-none cursor-pointer shrink-0 max-w-[130px] truncate"
+        >
+          <option value="ALL">All Sources</option>
+          <option value="DRAWER">Drawer (Petty Cash)</option>
+          <option value="POCKET">External Fund / Bank</option>
+        </select>
+
+        {/* Date Pickers */}
+        <div className="flex items-center gap-1 bg-surface-900 px-2 py-0.5 rounded-lg border border-surface-800/60 shrink-0">
+          <span className="text-[10px] text-surface-400 font-bold">From:</span>
+          <input
+            type="date"
+            value={dateFrom}
+            min={SYSTEM_START_DATE}
+            onChange={e => {
+              const val = e.target.value && e.target.value < SYSTEM_START_DATE ? SYSTEM_START_DATE : e.target.value;
+              setDateFrom(val);
+              setCurrentPage(1);
+            }}
+            className="bg-transparent text-[11px] text-surface-100 font-semibold focus:outline-none cursor-pointer w-[95px]"
+          />
+        </div>
+
+        <div className="flex items-center gap-1 bg-surface-900 px-2 py-0.5 rounded-lg border border-surface-800/60 shrink-0">
+          <span className="text-[10px] text-surface-400 font-bold">To:</span>
+          <input
+            type="date"
+            value={dateTo}
+            min={SYSTEM_START_DATE}
+            onChange={e => {
+              const val = e.target.value && e.target.value < SYSTEM_START_DATE ? SYSTEM_START_DATE : e.target.value;
+              setDateTo(val);
+              setCurrentPage(1);
+            }}
+            className="bg-transparent text-[11px] text-surface-100 font-semibold focus:outline-none cursor-pointer w-[95px]"
+          />
+        </div>
+
+        {/* Inlined Metrics Summary Pills */}
+        <span className="h-7 px-2 rounded-lg bg-surface-850/70 border border-surface-800/40 flex items-center gap-1 text-[10px] font-bold shrink-0">
+          <span className="text-surface-400">Today</span>
+          <span className="text-amber-300 font-mono">{formatCurrency(todayTotal)}</span>
+          <span className="text-surface-500 hidden sm:inline">({todayItems.length})</span>
+        </span>
+        <span className="h-7 px-2 rounded-lg bg-surface-850/70 border border-surface-800/40 flex items-center gap-1 text-[10px] font-bold shrink-0">
+          <span className="text-surface-400">Period</span>
+          <span className="text-rose-400 font-mono">{formatCurrency(filteredTotal)}</span>
+          <span className="text-surface-500 hidden sm:inline">({filteredExpenses.length})</span>
+        </span>
+        <span className="h-7 px-2 rounded-lg bg-surface-850/70 border border-surface-800/40 flex items-center gap-1 text-[10px] font-bold shrink-0 hidden md:flex">
+          <span className="text-surface-400">Top Driver</span>
+          <span className="text-surface-200 truncate max-w-[80px]">{topCategory.name}</span>
+        </span>
+        <span className="h-7 px-2 rounded-lg bg-surface-850/70 border border-surface-800/40 flex items-center gap-1 text-[10px] font-bold shrink-0 hidden lg:flex">
+          <span className="text-surface-400">Lifetime</span>
+          <span className="text-surface-200 font-mono">{formatCurrency(allTimeTotal)}</span>
+        </span>
+
+        {/* Quick Templates Toggle */}
+        <button
+          type="button"
+          onClick={() => setShowQuickPills(p => !p)}
+          className={`h-7 px-2 rounded-lg border text-[10px] font-semibold flex items-center gap-1 cursor-pointer shrink-0 ml-auto transition-colors ${
+            showQuickPills 
+              ? 'bg-primary-600 text-white border-primary-500' 
+              : 'bg-surface-900 border-surface-800/60 text-surface-400 hover:text-surface-200'
+          }`}
+        >
+          <span className="flex items-center gap-1.5"><svg className="w-3.5 h-3.5 text-amber-400" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 10V3L4 14h7v7l9-11h-7z" /></svg><span>Templates</span></span>
+          <span>{showQuickPills ? '▲' : '▼'}</span>
+        </button>
+      </div>
+
+      {/* Collapsible Quick-Add Template Pills */}
+      {showQuickPills && (
+        <div className="flex-shrink-0 p-2 rounded-xl bg-surface-900/90 border border-surface-800/60 flex flex-wrap gap-1.5 animate-fade-in">
+          {quickTemplates.map(tpl => (
+            <button
+              key={tpl.desc}
+              type="button"
+              onClick={() => handleQuickAdd(tpl)}
+              className="px-2 py-1 rounded-lg bg-surface-950 hover:bg-surface-800 border border-surface-800 hover:border-primary-500/50 text-surface-200 text-[11px] font-medium transition-all shadow-xs flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+            >
+              <span>{tpl.label}</span>
+              <span className="text-emerald-400 font-bold">({formatCurrency(tpl.amount)})</span>
+            </button>
+          ))}
+        </div>
+      )}
+
       {noticeMsg && (
-        <div className="flex-shrink-0 bg-primary-500/10 border border-primary-500/30 rounded-xl p-2.5 flex items-center justify-between text-xs text-primary-300 font-medium">
-          <span>💾 {noticeMsg}</span>
-          <button onClick={() => setNoticeMsg(null)} className="text-surface-400 hover:text-white ml-2 cursor-pointer">✕</button>
+        <div className="flex-shrink-0 bg-primary-500/10 border border-primary-500/30 rounded-xl p-2 flex items-center justify-between text-xs text-primary-300 font-medium">
+          <span>{noticeMsg}</span>
+          <button onClick={() => setNoticeMsg(null)} className="text-surface-400 hover:text-white ml-2 cursor-pointer"><svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" /></svg></button>
         </div>
       )}
 
       {error && (
-        <div className="flex-shrink-0 bg-danger-500/10 border border-danger-500/30 rounded-xl p-3">
-          <p className="text-danger-500 text-xs">⚠️ {error}</p>
+        <div className="flex-shrink-0 bg-danger-500/10 border border-danger-500/30 rounded-xl p-2">
+          <p className="text-danger-500 text-xs">{error}</p>
         </div>
       )}
 
       {/* ── MAIN DATA TABLE (EXPENSE AUDIT LEDGER) ── */}
-      <div className="flex-1 min-h-0 bg-surface-900 rounded-xl border border-surface-700/60 flex flex-col overflow-hidden shadow-sm">
+      <div className="flex-1 min-h-0 bg-surface-900 rounded-xl border border-surface-800/40 flex flex-col overflow-hidden shadow-sm">
         {loading ? (
           <div className="flex-1 flex flex-col items-center justify-center py-16">
             <div className="w-8 h-8 border-3 border-primary-500/30 border-t-primary-500 rounded-full animate-spin" />
-            <p className="text-xs text-surface-400 mt-2">Kinukuha ang kumpletong audit ledger...</p>
+            <p className="text-xs text-surface-400 mt-2">Loading complete audit ledger...</p>
           </div>
         ) : filteredExpenses.length === 0 ? (
           <div className="flex-1 flex flex-col items-center justify-center py-16 text-center">
-            <span className="text-4xl mb-2">💸</span>
-            <p className="text-surface-300 font-bold text-sm">Walang nakitang gastos</p>
+            <div className="w-12 h-12 rounded-2xl bg-surface-800 border border-surface-700/60 flex items-center justify-center text-surface-400 mb-2 mx-auto"><svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M17 9V7a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2m2 4h10a2 2 0 002-2v-6a2 2 0 00-2-2H9a2 2 0 00-2 2v6a2 2 0 002 2zm7-5a2 2 0 11-4 0 2 2 0 014 0z" /></svg></div>
+            <p className="text-surface-300 font-bold text-sm">No expenses found</p>
             <p className="text-surface-500 text-xs mt-1">
-              Subukang palitan ang petsa o magdagdag ng bagong gastos gamit ang "+ Magtala ng Gastos" sa itaas.
+              Try adjusting the date range or click "+ Record Expense" above.
             </p>
           </div>
         ) : (
           <>
             <div className="flex-1 min-h-0 overflow-y-auto overflow-x-auto">
               <table className="w-full text-left border-collapse min-w-[650px] whitespace-nowrap">
-                <thead className="sticky top-0 bg-surface-950 border-b border-surface-700/60 z-10 shadow-xs">
+                <thead className="sticky top-0 bg-surface-950 border-b border-surface-800/70 z-10 shadow-xs">
                   <tr>
                     <th className="px-3 py-2.5 text-[11px] font-bold text-surface-400 uppercase w-10">
                       #
                     </th>
                     <th className="px-3 py-2.5 text-[11px] font-bold text-surface-400 uppercase">
-                      Petsa
+                      Date
                     </th>
                     <th className="px-3 py-2.5 text-[11px] font-bold text-surface-400 uppercase">
-                      Kategorya
+                      Department
                     </th>
                     <th className="px-3 py-2.5 text-[11px] font-bold text-surface-400 uppercase">
-                      Deskripsyon / Detalye
+                      Category
                     </th>
                     <th className="px-3 py-2.5 text-[11px] font-bold text-surface-400 uppercase">
-                      Pinagkunan
+                      Description
+                    </th>
+                    <th className="px-3 py-2.5 text-[11px] font-bold text-surface-400 uppercase">
+                      Source
                     </th>
                     <th className="px-3 py-2.5 text-[11px] font-bold text-surface-400 uppercase text-right">
-                      Halaga
+                      Amount
                     </th>
                     <th className="px-3 py-2.5 text-[11px] font-bold text-surface-400 uppercase text-right w-20">
-                      Aksyon
+                      Actions
                     </th>
                   </tr>
                 </thead>
@@ -698,6 +680,21 @@ export function ExpensesPage() {
                           {formatDate(exp.expense_date)}
                         </td>
                         <td className="px-3 py-2">
+                          <span className="px-2 py-0.5 rounded-lg bg-surface-800 text-surface-300 border border-surface-800/40 text-[10px] font-bold inline-flex items-center gap-1">
+                            {(() => {
+                              const bType = exp.business_type || 'all';
+                              const depts = getAllBusinessDepartments();
+                              const found = depts.find(d => d.id === bType);
+                              return (
+                                <>
+                                  <span>{found ? found.name : 'Store'}</span>
+                                  <span>{found ? found.label : 'General'}</span>
+                                </>
+                              );
+                            })()}
+                          </span>
+                        </td>
+                        <td className="px-3 py-2">
                           <span
                             className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${getCategoryColor(
                               exp.category
@@ -711,7 +708,7 @@ export function ExpensesPage() {
                             <span className="truncate">{cleanDesc}</span>
                             {(exp.is_pending || exp.id < 0) && (
                               <span className="px-1 py-0.2 rounded bg-warning-500/20 text-warning-400 text-[9px] font-bold">
-                                ⏳ Pending Sync
+                                Pending Sync
                               </span>
                             )}
                           </div>
@@ -719,11 +716,11 @@ export function ExpensesPage() {
                         <td className="px-3 py-2">
                           {isDrawer ? (
                             <span className="px-2 py-0.5 rounded-lg bg-amber-500/15 text-amber-300 border border-amber-500/30 text-[10px] font-bold inline-flex items-center gap-1">
-                              <span>💵</span> Kaha / Pondo
+                              <svg className="w-3.5 h-3.5 text-emerald-400 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 9V7a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2m2 4h10a2 2 0 002-2v-6a2 2 0 00-2-2H9a2 2 0 00-2 2v6a2 2 0 002 2zm7-5a2 2 0 11-4 0 2 2 0 014 0z" /></svg> Cash Drawer (Petty Cash)
                             </span>
                           ) : (
                             <span className="px-2 py-0.5 rounded-lg bg-sky-500/15 text-sky-300 border border-sky-500/30 text-[10px] font-bold inline-flex items-center gap-1">
-                              <span>💼</span> Bulsa / Bank
+                              <svg className="w-3.5 h-3.5 text-sky-400 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 10h18M7 15h1m4 0h1m-7 4h12a3 3 0 003-3V8a3 3 0 00-3-3H6a3 3 0 00-3 3v8a3 3 0 003 3z" /></svg> External / Bank
                             </span>
                           )}
                         </td>
@@ -739,17 +736,17 @@ export function ExpensesPage() {
                                 setShowForm(true);
                               }}
                               className="p-1 rounded text-surface-400 hover:text-primary-400 hover:bg-surface-800 transition-colors cursor-pointer"
-                              title="I-edit ang gastos"
+                              title="Edit expense"
                             >
-                              ✏️
+                                <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" /></svg>
                             </button>
                             <button
                               type="button"
                               onClick={() => setDeleteConfirm(exp)}
                               className="p-1 rounded text-surface-400 hover:text-rose-400 hover:bg-surface-800 transition-colors cursor-pointer"
-                              title="Burahin ang gastos"
+                              title="Delete expense"
                             >
-                              🗑️
+                                <svg className="w-3.5 h-3.5 text-rose-400" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg>
                             </button>
                           </div>
                         </td>
@@ -761,14 +758,14 @@ export function ExpensesPage() {
             </div>
 
             {/* ── TABLE FOOTER: SUMMARY & PAGINATION ── */}
-            <div className="flex-shrink-0 px-3 py-2 bg-surface-950 border-t border-surface-700/60 flex items-center justify-between flex-wrap gap-2 text-xs">
+            <div className="flex-shrink-0 px-3 py-2 bg-surface-950 border-t border-surface-800/70 flex items-center justify-between flex-wrap gap-2 text-xs">
               <div className="flex items-center gap-2 text-surface-400">
                 <span>
-                  Ipinapakita ang <strong>{paginatedExpenses.length}</strong> sa <strong>{filteredExpenses.length}</strong> talaan
+                  Showing <strong>{paginatedExpenses.length}</strong> of <strong>{filteredExpenses.length}</strong> records
                 </span>
                 <span className="text-surface-600">•</span>
                 <span>
-                  Kabuuang halaga: <strong className="text-rose-400 font-extrabold">{formatCurrency(filteredTotal)}</strong>
+                  Total Amount: <strong className="text-rose-400 font-extrabold">{formatCurrency(filteredTotal)}</strong>
                 </span>
               </div>
 
@@ -779,7 +776,7 @@ export function ExpensesPage() {
                     setItemsPerPage(Number(e.target.value));
                     setCurrentPage(1);
                   }}
-                  className="bg-surface-900 border border-surface-700/60 rounded px-1.5 py-0.5 text-[11px] text-surface-300 cursor-pointer"
+                  className="bg-surface-900/80 border border-surface-800/40 rounded px-1.5 py-0.5 text-[11px] text-surface-300 cursor-pointer"
                 >
                   <option value={15}>15 bawat pahina</option>
                   <option value={25}>25 bawat pahina</option>
@@ -791,7 +788,7 @@ export function ExpensesPage() {
                   type="button"
                   onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
                   disabled={currentPage <= 1}
-                  className="px-2 py-0.5 rounded bg-surface-900 hover:bg-surface-800 disabled:opacity-40 disabled:cursor-not-allowed border border-surface-700/60 text-surface-200 text-xs font-bold cursor-pointer"
+                  className="px-2 py-0.5 rounded bg-surface-900 hover:bg-surface-800 disabled:opacity-40 disabled:cursor-not-allowed border border-surface-800/40 text-surface-200 text-xs font-bold cursor-pointer"
                 >
                   ← Bago
                 </button>
@@ -804,7 +801,7 @@ export function ExpensesPage() {
                   type="button"
                   onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
                   disabled={currentPage >= totalPages}
-                  className="px-2 py-0.5 rounded bg-surface-900 hover:bg-surface-800 disabled:opacity-40 disabled:cursor-not-allowed border border-surface-700/60 text-surface-200 text-xs font-bold cursor-pointer"
+                  className="px-2 py-0.5 rounded bg-surface-900 hover:bg-surface-800 disabled:opacity-40 disabled:cursor-not-allowed border border-surface-800/40 text-surface-200 text-xs font-bold cursor-pointer"
                 >
                   Sunod →
                 </button>
@@ -818,6 +815,7 @@ export function ExpensesPage() {
       {showForm && (
         <ExpenseFormModal
           expense={editing}
+          initialBusiness={selectedBusiness}
           onSave={handleSave}
           onClose={() => {
             setShowForm(false);
@@ -830,13 +828,13 @@ export function ExpensesPage() {
       {deleteConfirm &&
         createPortal(
           <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/70 backdrop-blur-xs animate-fade-in">
-            <div className="bg-surface-900 rounded-2xl p-5 sm:p-6 max-w-sm w-full border border-surface-700 shadow-2xl animate-scale-up">
+            <div className="bg-surface-900 rounded-2xl p-5 sm:p-6 max-w-sm w-full border border-surface-800/40 shadow-2xl animate-scale-up">
               <div className="flex items-center gap-2 mb-3">
-                <span className="text-2xl">⚠️</span>
-                <h3 className="text-base font-bold text-surface-100">Tanggalin ang Gastos?</h3>
+                <svg className="w-8 h-8 text-amber-400 mx-auto mb-2" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" /></svg>
+                <h3 className="text-base font-bold text-surface-100">Delete Expense?</h3>
               </div>
               <p className="text-surface-300 text-xs mb-1">
-                Sigurado ka bang nais mong tanggalin ang gastos na ito?
+                Are you sure you want to delete this expense record?
               </p>
               <div className="p-2.5 rounded-xl bg-surface-950 border border-surface-800 my-3 space-y-1">
                 <p className="text-xs font-bold text-surface-200">
@@ -850,16 +848,16 @@ export function ExpensesPage() {
                 <button
                   type="button"
                   onClick={() => setDeleteConfirm(null)}
-                  className="flex-1 px-3 py-2 rounded-xl bg-surface-800 hover:bg-surface-700 text-surface-300 text-xs font-bold cursor-pointer border border-surface-700 transition-colors"
+                  className="flex-1 px-3 py-2 rounded-xl bg-surface-800 hover:bg-surface-700 text-surface-300 text-xs font-bold cursor-pointer border border-surface-800/40 transition-colors"
                 >
-                  Kanselahin
+                  Cancel
                 </button>
                 <button
                   type="button"
                   onClick={handleDelete}
                   className="flex-1 px-3 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold cursor-pointer transition-colors shadow-md active:scale-95"
                 >
-                  Oo, Tanggalin
+                  Yes, Delete
                 </button>
               </div>
             </div>
@@ -872,13 +870,18 @@ export function ExpensesPage() {
 
 function ExpenseFormModal({
   expense,
+  initialBusiness = 'all',
   onSave,
   onClose,
 }: {
   expense: Expense | null;
-  onSave: (data: { category: string; description: string; amount: number; expense_date: string }) => Promise<void>;
+  initialBusiness?: string;
+  onSave: (data: { category: string; business_type?: string; description: string; amount: number; expense_date: string }) => Promise<void>;
   onClose: () => void;
 }) {
+  const [businessType, setBusinessType] = useState(() => {
+    return expense?.business_type ?? (initialBusiness !== 'all' ? initialBusiness : 'all');
+  });
   const [category, setCategory] = useState(expense?.category ?? 'Supplies');
   const [description, setDescription] = useState(
     expense?.description?.replace('[Petty Cash]', '').replace('[Bulsa]', '').trim() ?? ''
@@ -910,7 +913,7 @@ function ExpenseFormModal({
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!description.trim() || amount <= 0) {
-      setFormError('Kailangan ng wastong deskripsyon at halaga ng gastos.');
+      setFormError('Please provide a valid expense description and amount.');
       return;
     }
     setSaving(true);
@@ -918,9 +921,9 @@ function ExpenseFormModal({
     try {
       const cleanDesc = description.replace('[Petty Cash]', '').replace('[Bulsa]', '').trim();
       const finalDesc = isFromDrawer ? `[Petty Cash] ${cleanDesc}` : cleanDesc;
-      await onSave({ category, description: finalDesc, amount, expense_date: expenseDate });
+      await onSave({ category, business_type: businessType, description: finalDesc, amount, expense_date: expenseDate });
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : 'Nabigong i-save ang gastos');
+      setFormError(err instanceof Error ? err.message : 'Failed to save expense');
     } finally {
       setSaving(false);
     }
@@ -928,12 +931,12 @@ function ExpenseFormModal({
 
   return createPortal(
     <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/70 backdrop-blur-xs animate-fade-in">
-      <div className="bg-surface-900 rounded-2xl p-5 sm:p-6 max-w-md w-full border border-surface-700 shadow-2xl animate-scale-up max-h-[92vh] overflow-y-auto">
+      <div className="bg-surface-900 rounded-2xl p-5 sm:p-6 max-w-md w-full border border-surface-800/40 shadow-2xl animate-scale-up max-h-[92vh] overflow-y-auto">
         <div className="flex items-center justify-between mb-4">
           <div className="flex items-center gap-2">
-            <span className="text-xl">💸</span>
+            <svg className="w-5 h-5 text-rose-400" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 9V7a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2m2 4h10a2 2 0 002-2v-6a2 2 0 00-2-2H9a2 2 0 00-2 2v6a2 2 0 002 2zm7-5a2 2 0 11-4 0 2 2 0 014 0z" /></svg>
             <h3 className="text-base font-bold text-surface-100">
-              {expense ? 'I-edit ang Gastos' : 'Magtala ng Bagong Gastos'}
+              {expense ? 'Edit Expense' : 'Record New Expense'}
             </h3>
           </div>
           <button
@@ -941,13 +944,13 @@ function ExpenseFormModal({
             onClick={onClose}
             className="w-7 h-7 rounded-full bg-surface-800 hover:bg-surface-700 text-surface-400 hover:text-white flex items-center justify-center text-xs transition-colors cursor-pointer"
           >
-            ✕
+              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" /></svg>
           </button>
         </div>
 
         {formError && (
           <div className="mb-4 p-2.5 rounded-xl bg-danger-500/10 border border-danger-500/30 text-danger-400 text-xs">
-            ⚠️ {formError}
+            {formError}
           </div>
         )}
 
@@ -955,7 +958,7 @@ function ExpenseFormModal({
           {/* Fund Source Toggle */}
           <div>
             <label className="block text-[11px] font-bold text-surface-400 uppercase tracking-wide mb-1">
-              Pinagkunan ng Pera (Source of Funds)
+              Source of Funds
             </label>
             <div className="grid grid-cols-2 gap-2">
               <button
@@ -967,8 +970,8 @@ function ExpenseFormModal({
                     : 'bg-surface-950 text-surface-400 border-surface-800 hover:text-surface-200'
                 }`}
               >
-                <span className="flex items-center gap-1">💵 Kaha / Pondo</span>
-                <span className="text-[9px] text-surface-500">Bawas sa pondo</span>
+                <span className="flex items-center gap-1.5"><svg className="w-3.5 h-3.5 text-emerald-400 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 9V7a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2m2 4h10a2 2 0 002-2v-6a2 2 0 00-2-2H9a2 2 0 00-2 2v6a2 2 0 002 2zm7-5a2 2 0 11-4 0 2 2 0 014 0z" /></svg> Cash Drawer (Petty Cash)</span>
+                <span className="text-[9px] text-surface-500">Deducted from drawer</span>
               </button>
               <button
                 type="button"
@@ -979,21 +982,40 @@ function ExpenseFormModal({
                     : 'bg-surface-950 text-surface-400 border-surface-800 hover:text-surface-200'
                 }`}
               >
-                <span className="flex items-center gap-1">💼 Bulsa / Bank</span>
-                <span className="text-[9px] text-surface-500">Hindi bawas sa kaha</span>
+                <span className="flex items-center gap-1.5"><svg className="w-3.5 h-3.5 text-sky-400 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 10h18M7 15h1m4 0h1m-7 4h12a3 3 0 003-3V8a3 3 0 00-3-3H6a3 3 0 00-3 3v8a3 3 0 003 3z" /></svg> External / Bank</span>
+                <span className="text-[9px] text-surface-500">Non-drawer personal/bank</span>
               </button>
             </div>
+          </div>
+
+          {/* Business Department */}
+          <div>
+            <label className="block text-[11px] font-bold text-surface-400 uppercase tracking-wide mb-1">
+              Negosyo / Business Department
+            </label>
+            <select
+              value={businessType}
+              onChange={e => setBusinessType(e.target.value)}
+              className="w-full px-3 py-2 rounded-xl bg-surface-950 border border-surface-800/40 text-surface-100 text-xs font-semibold focus:border-primary-500 focus:outline-none cursor-pointer"
+            >
+              <option value="all">All / General Store</option>
+              {getAllBusinessDepartments().map(d => (
+                <option key={d.id} value={d.id}>
+                  {d.icon} {d.label}
+                </option>
+              ))}
+            </select>
           </div>
 
           {/* Category */}
           <div>
             <label className="block text-[11px] font-bold text-surface-400 uppercase tracking-wide mb-1">
-              Kategorya
+              Category
             </label>
             <select
               value={category}
               onChange={e => setCategory(e.target.value)}
-              className="w-full px-3 py-2 rounded-xl bg-surface-950 border border-surface-700 text-surface-100 text-xs font-semibold focus:border-primary-500 focus:outline-none cursor-pointer"
+              className="w-full px-3 py-2 rounded-xl bg-surface-950 border border-surface-800/40 text-surface-100 text-xs font-semibold focus:border-primary-500 focus:outline-none cursor-pointer"
             >
               {expenseCategories.map(c => (
                 <option key={c} value={c}>
@@ -1006,14 +1028,14 @@ function ExpenseFormModal({
           {/* Description */}
           <div>
             <label className="block text-[11px] font-bold text-surface-400 uppercase tracking-wide mb-1">
-              Deskripsyon / Para Saan *
+              Description / Purpose *
             </label>
             <input
               type="text"
               value={description}
               onChange={e => setDescription(e.target.value)}
-              placeholder="Hal. Yelo, plastic bag, gasolina, merienda..."
-              className="w-full px-3 py-2 rounded-xl bg-surface-950 border border-surface-700 text-surface-100 text-xs font-medium focus:border-primary-500 focus:outline-none"
+              placeholder="e.g. Ice, packaging bags, delivery fuel, supplies..."
+              className="w-full px-3 py-2 rounded-xl bg-surface-950 border border-surface-800/40 text-surface-100 text-xs font-medium focus:border-primary-500 focus:outline-none"
               required
             />
           </div>
@@ -1022,7 +1044,7 @@ function ExpenseFormModal({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <div>
               <label className="block text-[11px] font-bold text-surface-400 uppercase tracking-wide mb-1">
-                Halaga (₱) *
+                Amount (₱) *
               </label>
               <input
                 type="number"
@@ -1033,13 +1055,13 @@ function ExpenseFormModal({
                 onFocus={e => e.target.select()}
                 onClick={e => (e.target as HTMLInputElement).select()}
                 onChange={e => setAmount(parseFloat(e.target.value) || 0)}
-                className="w-full px-3 py-2 rounded-xl bg-surface-950 border border-surface-700 text-surface-100 font-bold text-sm focus:border-primary-500 focus:outline-none"
+                className="w-full px-3 py-2 rounded-xl bg-surface-950 border border-surface-800/40 text-surface-100 font-bold text-sm focus:border-primary-500 focus:outline-none"
                 required
               />
             </div>
             <div>
               <label className="block text-[11px] font-bold text-surface-400 uppercase tracking-wide mb-1">
-                Petsa
+                Date
               </label>
               <input
                 type="date"
@@ -1049,7 +1071,7 @@ function ExpenseFormModal({
                   const val = e.target.value;
                   setExpenseDate(val < SYSTEM_START_DATE ? SYSTEM_START_DATE : val);
                 }}
-                className="w-full px-3 py-2 rounded-xl bg-surface-950 border border-surface-700 text-surface-100 text-xs font-semibold focus:border-primary-500 focus:outline-none cursor-pointer"
+                className="w-full px-3 py-2 rounded-xl bg-surface-950 border border-surface-800/40 text-surface-100 text-xs font-semibold focus:border-primary-500 focus:outline-none cursor-pointer"
               />
             </div>
           </div>
@@ -1058,16 +1080,16 @@ function ExpenseFormModal({
             <button
               type="button"
               onClick={onClose}
-              className="flex-1 px-3 py-2 rounded-xl bg-surface-800 hover:bg-surface-700 text-surface-300 text-xs font-bold cursor-pointer border border-surface-700 transition-colors"
+              className="flex-1 px-3 py-2 rounded-xl bg-surface-800 hover:bg-surface-700 text-surface-300 text-xs font-bold cursor-pointer border border-surface-800/40 transition-colors"
             >
-              Kanselahin
+              Cancel
             </button>
             <button
               type="submit"
               disabled={saving}
               className="flex-1 px-4 py-2 rounded-xl bg-primary-600 hover:bg-primary-500 disabled:opacity-50 text-white text-xs font-bold cursor-pointer transition-colors shadow-md active:scale-95"
             >
-              {saving ? 'Sine-save...' : expense ? 'I-update' : 'I-save ang Gastos'}
+              {saving ? 'Saving...' : expense ? 'Update Expense' : 'Save Expense'}
             </button>
           </div>
         </form>

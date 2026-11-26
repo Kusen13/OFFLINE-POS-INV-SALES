@@ -9,7 +9,7 @@
  * - Category dropdown filter
  * - Inline price editing (Tab key to move between fields)
  * - Auto-calculate markup % from cost
- * - ⚠️  highlight for items with ₱0.00 selling price
+ * - Warning highlight for items with ₱0.00 selling price
  * - Save All button + individual auto-save on blur
  * - Syncs to MySQL via API and updates local IndexedDB
  */
@@ -17,9 +17,10 @@
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { fetchProducts, updateProduct } from '../../api/endpoints';
 import { replaceAllProducts, getAllProducts, getAllCategories } from '../../db/productRepository';
-import { getCategoryIcon } from '../../types/product';
 import type { Category, BusinessType, BusinessDepartment } from '../../types/product';
 import { getAllBusinessDepartments } from '../../utils/businessStorage';
+import { BusinessFilterRibbon } from '../../components/common/BusinessFilterRibbon';
+import { ProductImage } from '../../components/common/ProductImage';
 
 interface PriceRow {
   id: number;
@@ -27,6 +28,7 @@ interface PriceRow {
   sku: string;
   unit: string;
   sell_by_weight: boolean;
+  image_path?: string | null;
   category_id: number;
   category_name: string;
   business_type?: BusinessType;
@@ -93,6 +95,7 @@ export function PricePage() {
           sku:           p.sku,
           unit:          (p as any).unit       ?? 'pcs',
           sell_by_weight:(p as any).sell_by_weight ?? false,
+          image_path:    p.image_path,
           category_id:   p.category_id,
           category_name: cat?.name ?? '',
           business_type: p.business_type || cat?.business_type || 'groceries',
@@ -232,7 +235,7 @@ export function PricePage() {
       ));
     } catch {
       setRows(prev => prev.map(r =>
-        r.id !== id ? r : { ...r, isSaving: false, saveError: 'Hindi na-save' }
+        r.id !== id ? r : { ...r, isSaving: false, saveError: 'Failed to save' }
       ));
     }
   }, [rows]);
@@ -273,8 +276,8 @@ export function PricePage() {
     }
     setSaving(false);
     showToast(failed === 0
-      ? `✅ Nai-save ang ${saved} product${saved !== 1 ? 's' : ''}`
-      : `⚠️ ${saved} na-save, ${failed} na hindi`
+      ? `Saved ${saved} product${saved !== 1 ? 's' : ''}`
+      : `${saved} saved, ${failed} failed`
     );
   };
   // ── Keyboard: Enter saves + moves to next, Tab moves naturally ─
@@ -297,27 +300,9 @@ export function PricePage() {
       {/* ── ROW 1: Title + Category Dropdown + Actions ── */}
       <div className="flex-shrink-0 flex items-center justify-between gap-1.5 flex-nowrap overflow-x-auto no-scrollbar">
         <div className="flex items-center gap-1.5 shrink-0">
-          <span className="text-sm font-bold text-surface-100 whitespace-nowrap shrink-0 flex items-center gap-1">
-            <span>💲</span> Price Editor
+          <span className="text-sm font-bold text-surface-100 whitespace-nowrap shrink-0 flex items-center gap-1.5">
+            <svg className="w-4 h-4 text-primary-400" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z" /></svg> <span>Price & Margin Editor</span>
           </span>
-
-          {/* Category dropdown */}
-          <select
-            value={catFilter}
-            onChange={e => setCatFilter(e.target.value ? Number(e.target.value) : '')}
-            className="h-7 px-2 rounded-lg bg-surface-900 border border-surface-700/60 text-surface-200 text-[11px] font-semibold focus:outline-none focus:border-primary-500 cursor-pointer shrink-0 max-w-[150px] sm:max-w-[200px] truncate"
-          >
-            {displayCategories.length > 1 && <option value="">🏷️ Lahat ng {departments.find(d => d.id === deptFilter)?.label || ''} Kategorya</option>}
-            {displayCategories.map(cat => {
-              const count = rows.filter(r => r.category_id === cat.id).length;
-              const zeroCount = rows.filter(r => r.category_id === cat.id && r.selling_price === 0).length;
-              return (
-                <option key={cat.id} value={cat.id}>
-                  {getCategoryIcon(cat.name)} {cat.name} ({count}){zeroCount > 0 ? ` ⚠️${zeroCount}` : ''}
-                </option>
-              );
-            })}
-          </select>
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
@@ -331,7 +316,7 @@ export function PricePage() {
                   : 'bg-surface-800 border-surface-700 text-amber-400 hover:bg-amber-500/10'
               }`}
             >
-              ⚠️ Zero Price ({zeroPriceCount})
+              Zero Price ({zeroPriceCount})
             </button>
           )}
           {dirtyCount > 0 && (
@@ -344,7 +329,7 @@ export function PricePage() {
               {saving ? (
                 <><span className="w-3 h-3 border-2 border-white/30 border-t-white rounded-full animate-spin" />Saving...</>
               ) : (
-                <>💾 Save All ({dirtyCount})</>
+                <><svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7H5a2 2 0 00-2 2v9a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-3m-1 4l-3 3m0 0l-3-3m3 3V4" /></svg> Save All ({dirtyCount})</>
               )}
             </button>
           )}
@@ -355,41 +340,22 @@ export function PricePage() {
             className="h-7 px-2 rounded-lg bg-surface-800 hover:bg-surface-700 border border-surface-700/60 text-surface-300 text-[11px] font-semibold transition-all cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
             title="Refresh"
           >
-            🔄 <span className="hidden sm:inline">Refresh</span>
+            <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" /></svg> <span className="hidden sm:inline">Refresh</span>
           </button>
         </div>
       </div>
 
-      {/* ── BUSINESS DEPARTMENTS SELECTOR RIBBON ── */}
-      <div className="flex-shrink-0 flex items-center gap-1.5 py-1 flex-nowrap overflow-x-auto no-scrollbar">
-        {departments.map(dept => {
-          const count = rows.filter(r => {
-            const bType = r.business_type || categories.find(c => c.id === r.category_id)?.business_type || 'groceries';
-            return bType === dept.id;
-          }).length;
-          const isSelected = deptFilter === dept.id;
-          return (
-            <button
-              key={dept.id}
-              type="button"
-              onClick={() => { setDeptFilter(dept.id); setCatFilter(''); }}
-              className={`h-7 px-3 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer border ${
-                isSelected
-                  ? `${dept.activeColor} shadow-md`
-                  : 'bg-surface-800/80 text-surface-300 border-surface-700/60 hover:bg-surface-700/70 hover:text-white'
-              }`}
-            >
-              <span>{dept.icon}</span>
-              <span>{dept.label}</span>
-              <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-bold ${isSelected ? 'bg-black/25 text-white' : 'bg-surface-700 text-surface-400'}`}>
-                {count}
-              </span>
-            </button>
-          );
-        })}
-      </div>
+      {/* ── ROW 2: Standard Business Filter Ribbon ── */}
+      <BusinessFilterRibbon
+        selectedBusiness={deptFilter}
+        showAllOption={false}
+        onSelectBusiness={(id: string) => {
+          setDeptFilter(id as any);
+          setCatFilter('');
+        }}
+      />
 
-      {/* ── ROW 2: Search + KPI Ribbon ── */}
+      {/* ── ROW 3: Single Unified Search, Category Dropdown & Inlined Metrics Bar ── */}
       <div className="flex-shrink-0 flex items-center gap-1.5 flex-nowrap overflow-x-auto no-scrollbar">
         <div className="relative flex-1 min-w-[130px] max-w-xs">
           <svg className="absolute left-2 top-1/2 -translate-y-1/2 w-3 h-3 text-surface-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -400,14 +366,35 @@ export function PricePage() {
             placeholder="Search product name or SKU..."
             value={search}
             onChange={e => setSearch(e.target.value)}
-            className="w-full h-7 pl-7 pr-3 text-[11px] rounded-lg bg-surface-900 border border-surface-700/60 text-surface-100 placeholder-surface-500 focus:outline-none focus:border-primary-500"
+            className="w-full h-7 pl-7 pr-3 text-[11px] rounded-lg bg-surface-900 border border-surface-800/60 text-surface-100 placeholder-surface-500 focus:outline-none focus:border-primary-500"
           />
         </div>
-        <span className="h-7 px-2 rounded-lg bg-surface-800/70 border border-surface-700/40 flex items-center gap-1 text-[10px] font-bold shrink-0">
+
+        {/* Category Dropdown (Exact Match with Products, Categories & Inventory!) */}
+        <select
+          value={catFilter}
+          onChange={e => setCatFilter(e.target.value ? Number(e.target.value) : '')}
+          className="h-7 px-2 rounded-lg bg-surface-900 border border-surface-800/60 text-surface-200 text-[11px] font-semibold focus:outline-none focus:border-primary-500 cursor-pointer shrink-0 max-w-[140px] sm:max-w-[180px] truncate"
+        >
+          {displayCategories.length > 1 && (
+            <option value="">All Categories ({departments.find(d => d.id === deptFilter)?.label || ''})</option>
+          )}
+          {displayCategories.map(cat => {
+            const count = rows.filter(r => r.category_id === cat.id).length;
+            const zeroCount = rows.filter(r => r.category_id === cat.id && r.selling_price === 0).length;
+            return (
+              <option key={cat.id} value={cat.id}>
+                {cat.name} ({count}){zeroCount > 0 ? ` (${zeroCount} unpriced)` : ''}
+              </option>
+            );
+          })}
+        </select>
+
+        <span className="h-7 px-2 rounded-lg bg-surface-800/70 border border-surface-800/40 flex items-center gap-1 text-[10px] font-bold shrink-0">
           <span className="text-surface-400">Total</span>
           <span className="text-surface-100">{filtered.length}</span>
         </span>
-        <span className="h-7 px-2 rounded-lg bg-surface-800/70 border border-surface-700/40 flex items-center gap-1 text-[10px] font-bold shrink-0">
+        <span className="h-7 px-2 rounded-lg bg-surface-800/70 border border-surface-800/40 flex items-center gap-1 text-[10px] font-bold shrink-0">
           <span className="text-surface-400">Zero Price</span>
           <span className={zeroPriceCount > 0 ? 'text-amber-400' : 'text-surface-300'}>{zeroPriceCount}</span>
         </span>
@@ -427,9 +414,9 @@ export function PricePage() {
           </div>
         ) : filtered.length === 0 ? (
           <div className="flex-1 min-h-0 flex flex-col items-center justify-center py-12 text-center">
-            <span className="text-3xl mb-2 block">💲</span>
+            <div className="w-12 h-12 rounded-2xl bg-surface-800 border border-surface-700/60 flex items-center justify-center text-surface-400 mb-2 mx-auto"><svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z" /></svg></div>
             <p className="text-surface-300 font-medium text-xs sm:text-sm">No products found</p>
-            <p className="text-surface-500 text-[11px] mt-0.5">Walang produkto na tumutugma sa filter</p>
+            <p className="text-surface-500 text-[11px] mt-0.5">No products matching the selected filter</p>
           </div>
         ) : (
           <div className="flex-1 min-h-0 overflow-y-auto overflow-x-auto">
@@ -443,10 +430,10 @@ export function PricePage() {
                     Unit
                   </th>
                   <th className="px-3 py-2 text-xs font-bold text-surface-400 uppercase tracking-wider text-center w-36">
-                    Cost Price ✏️
+                    Cost Price
                   </th>
                   <th className="px-3 py-2 text-xs font-bold text-amber-400 uppercase tracking-wider text-center w-36">
-                    Selling Price ✏️
+                    Selling Price
                   </th>
                   <th className="px-2 py-2 text-xs font-bold text-emerald-400 uppercase tracking-wider text-center w-24">
                     Markup
@@ -477,13 +464,21 @@ export function PricePage() {
                     >
                       {/* Product name + category */}
                       <td className="px-3.5 py-2">
-                        <div className="flex items-center gap-1.5 min-w-0">
-                          {hasZeroPrice && <span className="text-amber-400 text-xs shrink-0">⚠️</span>}
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <ProductImage
+                            src={row.image_path}
+                            alt={row.name}
+                            category={row.category_name}
+                            className="w-8 h-8 rounded-lg"
+                          />
                           <div className="min-w-0">
-                            <p className="text-surface-100 font-semibold text-xs sm:text-sm truncate">{row.name}</p>
+                            <div className="flex items-center gap-1.5">
+                              {hasZeroPrice && <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-500/20 text-amber-300">Unpriced</span>}
+                              <p className="text-surface-100 font-semibold text-xs sm:text-sm truncate">{row.name}</p>
+                            </div>
                             <p className="text-[10px] text-surface-500 truncate">
-                              {getCategoryIcon(row.category_name)} {row.category_name}
-                              {row.sell_by_weight && <span className="ml-1 text-amber-400">⚖️</span>}
+                              {row.category_name}
+                              {Boolean(row.sell_by_weight) && <span className="ml-1 text-[10px] font-bold text-amber-400">(kg)</span>}
                             </p>
                           </div>
                         </div>
@@ -494,7 +489,7 @@ export function PricePage() {
                         {row.unit}
                       </td>
 
-                      {/* Puhunan / Cost price — editable ✏️ */}
+                      {/* Cost price — editable */}
                       <td className="px-3 py-2">
                         <div className="relative flex items-center justify-center">
                           <span className="absolute left-2.5 text-surface-500 text-xs pointer-events-none">₱</span>
@@ -568,7 +563,7 @@ export function PricePage() {
                         ) : hasZeroPrice ? (
                           <span className="text-amber-400/80">No price</span>
                         ) : (
-                          <span className="text-emerald-500 font-semibold">✓ OK</span>
+                          <span className="text-emerald-400 font-semibold text-[11px]">Active</span>
                         )}
                       </td>
                     </tr>
@@ -582,7 +577,7 @@ export function PricePage() {
         {/* Footer summary */}
         {!loading && filtered.length > 0 && (
           <div className="flex-shrink-0 px-3 py-2 bg-surface-900 border-t border-surface-700/60 flex items-center justify-between text-xs text-surface-400">
-            <span>{filtered.length} products • {zeroPriceCount > 0 ? `⚠️ ${zeroPriceCount} without price` : '✅ All prices set'}</span>
+            <span>{filtered.length} products • {zeroPriceCount > 0 ? `${zeroPriceCount} without price` : 'All prices set'}</span>
             {dirtyCount > 0 && (
               <span className="text-amber-400 font-semibold">{dirtyCount} unsaved — press Enter or Save All</span>
             )}

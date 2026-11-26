@@ -6,8 +6,11 @@ import { getAllExpenses } from '../../db/expenseRepository';
 import { getAllReorderSheets } from '../../db/reorderRepository';
 import { getAllProducts, getAllCategories } from '../../db/productRepository';
 import { getAllSales } from '../../db/salesRepository';
-import { getCategoryIcon, type BusinessType, type BusinessDepartment } from '../../types/product';
+import { CategoryIcon } from '../../components/common/CategoryIcon';
+import type { BusinessType, BusinessDepartment } from '../../types/product';
 import { getAllBusinessDepartments } from '../../utils/businessStorage';
+import { BusinessFilterRibbon } from '../../components/common/BusinessFilterRibbon';
+import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, CartesianGrid } from 'recharts';
 import type { Expense } from '../../types/inventory';
 import type { DailyClosing } from '../../types/closing';
 import type { ReorderSheet } from '../../types/reorder';
@@ -38,7 +41,7 @@ export function ReportsPage() {
 
   // Responsive & View States
   const [viewMode, setViewMode] = useState<'table' | 'cards'>('table');
-  const [activeTab, setActiveTab] = useState<'daily' | 'categories' | 'expenses'>('daily');
+  const [activeTab, setActiveTab] = useState<'daily' | 'categories' | 'expenses' | 'sales_rush'>('daily');
   const [daySubView, setDaySubView] = useState<'products' | 'calendar'>('products');
   const [pageSize, setPageSize] = useState<number>(10);
   const [currentPage, setCurrentPage] = useState<number>(1);
@@ -367,7 +370,7 @@ export function ReportsPage() {
     const catNameMap = new Map(allCategoriesList.map(c => [c.id, c.name]));
     const prodCatMap = new Map<number, string>();
     allProductsList.forEach(p => {
-      const name = (p.category_id && catNameMap.get(p.category_id)) || p.category_name || 'Iba pa';
+      const name = (p.category_id && catNameMap.get(p.category_id)) || p.category_name || 'Others';
       prodCatMap.set(p.id, name);
     });
 
@@ -385,7 +388,7 @@ export function ReportsPage() {
         if (bType !== selectedDept) return;
         if (selectedCategory !== 'all' && prod?.category_id !== selectedCategory) return;
 
-        const cat = prodCatMap.get(it.product_id) || 'Iba pa';
+        const cat = prodCatMap.get(it.product_id) || 'Others';
         const lineRev = Number(it.line_total || 0);
         const lineCost = Number(it.unit_cost || 0) * Number(it.quantity || 0);
         const qty = Number(it.quantity || 0);
@@ -414,6 +417,134 @@ export function ReportsPage() {
       })
       .sort((a, b) => b.revenue - a.revenue);
   }, [localSalesList, filterType, selectedDate, selectedMonth, allProductsList, allCategoriesList, prodInfoMap, selectedDept, selectedCategory]);
+
+  // ── StoreHub Hourly Sales Rush & Velocity Analysis ────────────────
+  const hourlyAnalysis = useMemo(() => {
+    const targetSales = localSalesList.filter(s => {
+      const d = s.sold_at?.slice(0, 10) || '';
+      return filterType === 'day' ? d === selectedDate : d.startsWith(selectedMonth);
+    });
+
+    // 24 Hours (00:00 - 23:00)
+    const hours = Array.from({ length: 24 }, (_, i) => ({
+      hour: i,
+      label: `${String(i).padStart(2, '0')}:00`,
+      sales: 0,
+      orders: 0,
+      itemsCount: 0,
+    }));
+
+    let dineInSales = 0;
+    let dineInOrders = 0;
+    let takeoutSales = 0;
+    let takeoutOrders = 0;
+    let deliverySales = 0;
+    let deliveryOrders = 0;
+
+    for (const sale of targetSales) {
+      if (!sale.sold_at) continue;
+      const d = new Date(sale.sold_at);
+      const h = d.getHours();
+      if (h >= 0 && h < 24) {
+        hours[h].sales += sale.total_amount || 0;
+        hours[h].orders += 1;
+        hours[h].itemsCount += (sale.items || []).reduce((sum, item) => sum + (item.quantity || 1), 0);
+      }
+
+      const type = sale.order_type || 'TAKEOUT';
+      if (type === 'DINE_IN') {
+        dineInSales += sale.total_amount || 0;
+        dineInOrders += 1;
+      } else if (type === 'DELIVERY') {
+        deliverySales += sale.total_amount || 0;
+        deliveryOrders += 1;
+      } else {
+        takeoutSales += sale.total_amount || 0;
+        takeoutOrders += 1;
+      }
+    }
+
+    const activeWindow = hours.filter(h => h.hour >= 6 && h.hour <= 23);
+    const peak = hours.reduce((max, h) => (h.sales > max.sales ? h : max), hours[0]);
+
+    return {
+      chartData: activeWindow,
+      allHours: hours,
+      peakHour: peak,
+      orderTypes: {
+        dineIn: { sales: dineInSales, count: dineInOrders },
+        takeout: { sales: takeoutSales, count: takeoutOrders },
+        delivery: { sales: deliverySales, count: deliveryOrders },
+      },
+      totalSales: targetSales.reduce((sum, s) => sum + (s.total_amount || 0), 0),
+      totalOrders: targetSales.length,
+    };
+  }, [localSalesList, filterType, selectedDate, selectedMonth]);
+
+  // ── StoreHub Product Mix & Velocity Matrix ────────────────────────
+  const productMix = useMemo(() => {
+    const targetSales = localSalesList.filter(s => {
+      const d = s.sold_at?.slice(0, 10) || '';
+      return filterType === 'day' ? d === selectedDate : d.startsWith(selectedMonth);
+    });
+
+    const itemMap = new Map<number, {
+      id: number;
+      name: string;
+      category: string;
+      quantity: number;
+      revenue: number;
+      profit: number;
+    }>();
+
+    for (const sale of targetSales) {
+      for (const item of sale.items || []) {
+        const catName = allCategoriesList.find(c => c.id === prodInfoMap.get(item.product_id)?.category_id)?.name || 'General';
+        const qty = item.quantity || 0;
+        const rev = item.line_total || (qty * item.unit_price) || 0;
+        const cost = (item.unit_cost || 0) * qty;
+        const profit = rev - cost;
+
+        const existing = itemMap.get(item.product_id);
+        if (existing) {
+          existing.quantity += qty;
+          existing.revenue += rev;
+          existing.profit += profit;
+        } else {
+          itemMap.set(item.product_id, {
+            id: item.product_id,
+            name: item.product_name,
+            category: catName,
+            quantity: qty,
+            revenue: rev,
+            profit,
+          });
+        }
+      }
+    }
+
+    const allSold = Array.from(itemMap.values());
+    const topFastMoving = [...allSold].sort((a, b) => b.quantity - a.quantity).slice(0, 10);
+    const topRevenue = [...allSold].sort((a, b) => b.revenue - a.revenue).slice(0, 10);
+
+    const soldIds = new Set(itemMap.keys());
+    const slowMoving = allProductsList
+      .filter(p => p.is_active && !soldIds.has(p.id))
+      .slice(0, 8)
+      .map(p => ({
+        id: p.id,
+        name: p.name,
+        category: allCategoriesList.find(c => c.id === p.category_id)?.name || 'General',
+        stock: p.current_stock || 0,
+      }));
+
+    return {
+      topFastMoving,
+      topRevenue,
+      slowMoving,
+      uniqueCount: allSold.length,
+    };
+  }, [localSalesList, filterType, selectedDate, selectedMonth, allProductsList, allCategoriesList, prodInfoMap]);
 
   const handlePrint = () => {
     window.print();
@@ -512,9 +643,9 @@ export function ReportsPage() {
       {/* FIX #4: Offline disclaimer — warns user that data may be incomplete when server is unreachable */}
       {!serverProfit && !loading && (
         <div className="flex items-center gap-2 p-2 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-300 text-xs flex-shrink-0">
-          <span className="shrink-0">⚠️</span>
+          <svg className="w-4 h-4 text-amber-400 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" /></svg>
           <span>
-            <strong>Offline Mode:</strong> Ang datos ay batay sa lokal na talaan lamang. Maaaring hindi kumpleto ang monthly summary — i-sync muna para makita ang pinakabagong ulat.
+            <strong>Offline Mode:</strong> Data is based on local offline cache. Synchronize with server to ensure all branch transactions are fully consolidated.
           </span>
         </div>
       )}
@@ -523,17 +654,17 @@ export function ReportsPage() {
       <div className="flex-shrink-0 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
         <div>
           <h1 className="text-lg sm:text-xl font-bold text-surface-50 flex items-center gap-1.5">
-            <span>📊</span> Financial Reports & P&L Statement
+            <svg className="w-4 h-4 text-primary-400" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" /></svg> <span>Financial Reports & P&L Statement</span>
           </h1>
           <p className="text-surface-400 text-[11px] sm:text-xs">
             {filterType === 'day' ? (
               <span>
-                Ulat sa Pananalapi para sa petsang{' '}
+                Financial Statement for Date:{' '}
                 <strong className="text-primary-300 font-mono">{selectedDate}</strong>
               </span>
             ) : (
               <span>
-                Buwanang Ulat sa Pananalapi para sa{' '}
+                Monthly Financial Statement for{' '}
                 <strong className="text-primary-300 font-mono">{selectedMonth}</strong>
               </span>
             )}
@@ -543,7 +674,7 @@ export function ReportsPage() {
         {/* Date Filter Selection Controls */}
         <div className="flex items-center gap-1 sm:gap-1.5 flex-wrap shrink-0">
           {/* Quick Date Pills: Today, Yesterday, Monthly */}
-          <div className="flex items-center bg-surface-900/90 p-0.5 rounded-lg border border-surface-700/60 shadow-xs">
+          <div className="flex items-center bg-surface-900/90 p-0.5 rounded-lg border border-surface-800/40 shadow-xs">
             <button
               type="button"
               onClick={handleSelectToday}
@@ -596,7 +727,7 @@ export function ReportsPage() {
                   type="month"
                   value={selectedMonth}
                   onChange={e => setSelectedMonth(e.target.value)}
-                  className="text-xs py-1 px-2 rounded-lg bg-surface-900 border border-surface-700 text-surface-100 font-semibold cursor-pointer focus:outline-none focus:border-primary-500 shadow-xs w-32 sm:w-36 font-mono"
+                  className="text-xs py-1 px-2 rounded-lg bg-surface-900 border border-surface-800/80 text-surface-100 font-semibold cursor-pointer focus:outline-none focus:border-primary-500 shadow-xs w-32 sm:w-36 font-mono"
                 />
               </div>
             )}
@@ -608,52 +739,153 @@ export function ReportsPage() {
         <div className="flex-1 min-h-0 flex items-center justify-center py-20">
           <div className="flex flex-col items-center gap-2">
             <div className="w-8 h-8 border-2 border-primary-500/30 border-t-primary-500 rounded-full animate-spin" />
-            <p className="text-surface-400 text-xs">Kinakalkula ang ulat sa pananalapi at imbentaryo...</p>
+            <p className="text-surface-400 text-xs">Computing financial statements and inventory valuation...</p>
           </div>
         </div>
       ) : (
         <>
-          {/* Business Department Filter Ribbon & Category Selector */}
-          <div className="flex-shrink-0 flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 p-1.5 rounded-xl bg-surface-900 border border-surface-700/60 shadow-xs">
-            <div className="flex items-center gap-1 overflow-x-auto no-scrollbar pb-0.5 sm:pb-0">
-              {departments.map(dept => {
-                const isSelected = selectedDept === dept.id;
-                return (
-                  <button
-                    key={dept.id}
-                    type="button"
-                    onClick={() => {
-                      setSelectedDept(dept.id);
-                      setSelectedCategory('all');
-                    }}
-                    className={`flex items-center gap-1 px-2.5 py-1 rounded-lg font-bold text-xs whitespace-nowrap transition-all cursor-pointer shadow-xs ${
-                      isSelected
-                        ? 'bg-primary-600 text-white shadow-primary-600/30 ring-1 ring-primary-500 scale-[1.02]'
-                        : 'bg-surface-800 hover:bg-surface-700 text-surface-300 hover:text-surface-100 border border-surface-700/60'
-                    }`}
-                  >
-                    <span>{dept.icon}</span>
-                    <span>{dept.label}</span>
-                  </button>
-                );
-              })}
-            </div>
+          {/* ── ROW 2: Standard Business Filter Ribbon ── */}
+          <div className="flex-shrink-0">
+            <BusinessFilterRibbon
+              selectedBusiness={selectedDept}
+              showAllOption={false}
+              onSelectBusiness={(deptId: string) => {
+                setSelectedDept(deptId as any);
+                setSelectedCategory('all');
+              }}
+            />
+          </div>
 
-            {/* Category Dropdown Filter */}
-            <div className="flex items-center gap-1 shrink-0">
-              <span className="text-[11px] text-surface-400 font-semibold hidden md:inline">Kategorya:</span>
+          {/* ── ROW 3: Single Unified Command Bar (Tabs, Category Selector, Quick Metrics, Tools) ── */}
+          <div className="flex-shrink-0 flex items-center justify-between gap-1.5 flex-nowrap overflow-x-auto no-scrollbar">
+            {/* Left: Tab Switcher Pills + Category Dropdown */}
+            <div className="flex items-center gap-1.5 shrink-0">
+              <div className="flex items-center bg-surface-900/90 p-0.5 rounded-lg border border-surface-800/60 shadow-xs">
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('daily')}
+                  className={`h-6 px-2 text-[11px] font-bold rounded-md transition-all cursor-pointer flex items-center gap-1 ${
+                    activeTab === 'daily'
+                      ? 'bg-primary-600 text-white shadow-xs'
+                      : 'text-surface-400 hover:text-surface-200'
+                  }`}
+                >
+                  <svg className="w-3.5 h-3.5 text-primary-400" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" /></svg>
+                  <span>{filterType === 'day' ? `Daily (${selectedDate.slice(5)})` : 'Daily P&L'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('categories')}
+                  className={`h-6 px-2 text-[11px] font-bold rounded-md transition-all cursor-pointer flex items-center gap-1 ${
+                    activeTab === 'categories'
+                      ? 'bg-primary-600 text-white shadow-xs'
+                      : 'text-surface-400 hover:text-surface-200'
+                  }`}
+                >
+                  <svg className="w-3.5 h-3.5 text-amber-400" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M7 7h.01M7 3h5c.512 0 1.024.195 1.414.586l7 7a2 2 0 010 2.828l-7 7a2 2 0 01-2.828 0l-7-7A1.994 1.994 0 013 12V7a4 4 0 014-4z" /></svg>
+                  <span>By Category ({salesByCategory.length})</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('expenses')}
+                  className={`h-6 px-2 text-[11px] font-bold rounded-md transition-all cursor-pointer flex items-center gap-1 ${
+                    activeTab === 'expenses'
+                      ? 'bg-primary-600 text-white shadow-xs'
+                      : 'text-surface-400 hover:text-surface-200'
+                  }`}
+                >
+                  <svg className="w-3.5 h-3.5 text-rose-400" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 9V7a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2m2 4h10a2 2 0 002-2v-6a2 2 0 00-2-2H9a2 2 0 00-2 2v6a2 2 0 002 2zm7-5a2 2 0 11-4 0 2 2 0 014 0z" /></svg>
+                  <span>Expenses ({expensesByCategory.length})</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('sales_rush')}
+                  className={`h-6 px-2 text-[11px] font-bold rounded-md transition-all cursor-pointer flex items-center gap-1 ${
+                    activeTab === 'sales_rush'
+                      ? 'bg-primary-600 text-white shadow-xs'
+                      : 'text-surface-400 hover:text-surface-200'
+                  }`}
+                >
+                  <svg className="w-3.5 h-3.5 text-amber-400" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 10V3L4 14h7v7l9-11h-7z" /></svg>
+                  <span>Sales Rush</span>
+                </button>
+              </div>
+
+              {/* Category Dropdown (Exact Match with Products & Inventory!) */}
               <select
                 value={selectedCategory}
                 onChange={e => setSelectedCategory(e.target.value === 'all' ? 'all' : Number(e.target.value))}
-                className="px-2 py-1 rounded-lg bg-surface-800 border border-surface-700/70 text-surface-200 text-xs font-semibold focus:outline-none focus:border-primary-500 cursor-pointer shadow-xs max-w-[170px] sm:max-w-[200px] truncate"
+                className="h-7 px-2 rounded-lg bg-surface-900 border border-surface-800/60 text-surface-200 text-[11px] font-semibold focus:outline-none focus:border-primary-500 cursor-pointer shadow-xs max-w-[150px] sm:max-w-[200px] truncate shrink-0"
               >
-                {displayCategories.length > 1 && <option value="all">🏷️ Lahat ng {departments.find(d => d.id === selectedDept)?.label || ''} Kategorya</option>}
+                <option value="all">All Categories ({departments.find(d => d.id === selectedDept)?.label || ''})</option>
                 {displayCategories.map(cat => (
                   <option key={cat.id} value={cat.id}>
-                    {getCategoryIcon(cat.name)} {cat.name}
+                    {cat.name}
                   </option>
                 ))}
               </select>
+            </div>
+
+            {/* Inlined Metrics & Right Tools */}
+            <div className="flex items-center gap-1.5 shrink-0 ml-auto">
+              <span className="h-7 px-2 rounded-lg bg-surface-850/70 border border-surface-800/40 flex items-center gap-1 text-[10px] font-bold shrink-0 hidden sm:flex">
+                <span className="text-surface-400">Sales</span>
+                <span className="text-surface-100 font-mono">{formatCurrency(activeSummary.totalSales)}</span>
+              </span>
+              <span className="h-7 px-2 rounded-lg bg-surface-850/70 border border-surface-800/40 flex items-center gap-1 text-[10px] font-bold shrink-0 hidden md:flex">
+                <span className="text-surface-400">Net Profit</span>
+                <span className="text-emerald-400 font-mono">{formatCurrency(activeSummary.totalNetIncome)} ({activeSummary.margin}%)</span>
+              </span>
+
+              {activeTab === 'daily' && (
+                <div className="flex items-center bg-surface-900/90 p-0.5 rounded-lg border border-surface-800/60 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setViewMode('table')}
+                    className={`h-6 px-2 rounded text-[10px] font-semibold transition-colors cursor-pointer flex items-center gap-1.5 ${
+                      viewMode === 'table' ? 'bg-primary-600 text-white shadow-xs' : 'text-surface-400 hover:text-surface-200'
+                    }`}
+                    title="Table View"
+                  >
+                    <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 10h16M4 14h16M4 18h16" />
+                    </svg>
+                    <span className="hidden sm:inline">Table</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setViewMode('cards')}
+                    className={`h-6 px-2 rounded text-[10px] font-semibold transition-colors cursor-pointer flex items-center gap-1.5 ${
+                      viewMode === 'cards' ? 'bg-primary-600 text-white shadow-xs' : 'text-surface-400 hover:text-surface-200'
+                    }`}
+                    title="Cards View"
+                  >
+                    <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z" />
+                    </svg>
+                    <span className="hidden sm:inline">Cards</span>
+                  </button>
+                </div>
+              )}
+
+              <button
+                type="button"
+                onClick={handleExportCSV}
+                className="h-7 px-2.5 rounded-lg bg-surface-850 hover:bg-surface-800 text-surface-200 border border-surface-800/70 text-xs font-semibold flex items-center gap-1 shadow-xs cursor-pointer transition-colors whitespace-nowrap"
+                title="Export CSV"
+              >
+                <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" /></svg>
+                <span className="hidden xs:inline">CSV</span>
+              </button>
+              <button
+                type="button"
+                onClick={handlePrint}
+                className="h-7 px-2.5 rounded-lg bg-primary-600 hover:bg-primary-500 text-white text-xs font-semibold shadow-xs shadow-primary-600/20 transition-all cursor-pointer whitespace-nowrap active:scale-95 flex items-center gap-1"
+                title="Print report"
+              >
+                <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z" /></svg>
+                <span className="hidden xs:inline">Print</span>
+              </button>
             </div>
           </div>
 
@@ -662,11 +894,11 @@ export function ReportsPage() {
             {/* Mobile View: 2 Hero Cards + 6 Compact Badges */}
             <div className="sm:hidden flex flex-col gap-1.5">
               <div className="grid grid-cols-2 gap-1.5">
-                <div className="p-2 rounded-lg bg-surface-850 border border-surface-700/70 shadow-xs">
+                <div className="p-2 rounded-lg bg-surface-850 border border-surface-800/40 shadow-xs">
                   <div className="flex items-center justify-between text-[10px] text-surface-400">
                     <span className="font-bold uppercase tracking-wider">Gross Sales</span>
                     <span className="text-[9px] text-surface-500">
-                      {filterType === 'day' ? 'Benta' : 'Buwan'}
+                      {filterType === 'day' ? 'Daily' : 'Monthly'}
                     </span>
                   </div>
                   <p className="text-sm font-extrabold text-surface-100 mt-0.5 font-mono">
@@ -688,28 +920,28 @@ export function ReportsPage() {
 
               {/* 6 Micro Metrics in 2 rows of 3 */}
               <div className="grid grid-cols-3 gap-1">
-                <div className="p-1 rounded bg-surface-850/90 border border-surface-700/50 text-center">
-                  <span className="text-[8.5px] font-semibold text-indigo-400 block truncate">📦 Purchases</span>
+                <div className="p-1 rounded bg-surface-850/90 border border-surface-800/40 text-center">
+                  <span className="text-[8.5px] font-semibold text-indigo-400 block truncate">Purchases</span>
                   <p className="text-[11px] font-bold text-indigo-300 font-mono mt-0.5 truncate">{formatCurrency(activeSummary.totalInOrder)}</p>
                 </div>
-                <div className="p-1 rounded bg-surface-850/90 border border-surface-700/50 text-center">
-                  <span className="text-[8.5px] font-semibold text-amber-400 block truncate">🏷️ COGS</span>
+                <div className="p-1 rounded bg-surface-850/90 border border-surface-800/40 text-center">
+                  <span className="text-[8.5px] font-semibold text-amber-400 block truncate">COGS</span>
                   <p className="text-[11px] font-bold text-amber-300 font-mono mt-0.5 truncate">{formatCurrency(activeSummary.totalCogs)}</p>
                 </div>
-                <div className="p-1 rounded bg-surface-850/90 border border-surface-700/50 text-center">
-                  <span className="text-[8.5px] font-semibold text-sky-400 block truncate">🧊 Ending Stock</span>
+                <div className="p-1 rounded bg-surface-850/90 border border-surface-800/40 text-center">
+                  <span className="text-[8.5px] font-semibold text-sky-400 block truncate">Ending Stock</span>
                   <p className="text-[11px] font-bold text-sky-300 font-mono mt-0.5 truncate">{formatCurrency(activeSummary.totalUnsoldCost)}</p>
                 </div>
-                <div className="p-1 rounded bg-surface-850/90 border border-surface-700/50 text-center">
-                  <span className="text-[8.5px] font-semibold text-emerald-400 block truncate">✨ Gross Profit</span>
+                <div className="p-1 rounded bg-surface-850/90 border border-surface-800/40 text-center">
+                  <span className="text-[8.5px] font-semibold text-emerald-400 block truncate">Gross Profit</span>
                   <p className="text-[11px] font-bold text-emerald-300 font-mono mt-0.5 truncate">{formatCurrency(activeSummary.totalGrossProfit)}</p>
                 </div>
-                <div className="p-1 rounded bg-surface-850/90 border border-surface-700/50 text-center">
-                  <span className="text-[8.5px] font-semibold text-rose-400 block truncate">💸 OPEX Gastos</span>
+                <div className="p-1 rounded bg-surface-850/90 border border-surface-800/40 text-center">
+                  <span className="text-[8.5px] font-semibold text-rose-400 block truncate">Operating Exp.</span>
                   <p className="text-[11px] font-bold text-rose-300 font-mono mt-0.5 truncate">{formatCurrency(activeSummary.totalOpex)}</p>
                 </div>
-                <div className="p-1 rounded bg-surface-850/90 border border-surface-700/50 text-center">
-                  <span className="text-[8.5px] font-semibold text-danger-400 block truncate">🔥 Spoilage</span>
+                <div className="p-1 rounded bg-surface-850/90 border border-surface-800/40 text-center">
+                  <span className="text-[8.5px] font-semibold text-danger-400 block truncate">Spoilage</span>
                   <p className="text-[11px] font-bold text-danger-300 font-mono mt-0.5 truncate">{formatCurrency(activeSummary.totalSpoilage)}</p>
                 </div>
               </div>
@@ -718,16 +950,16 @@ export function ReportsPage() {
             {/* Desktop / Tablet View: 8 Sleek High-Density Metric Cards */}
             <div className="hidden sm:grid sm:grid-cols-4 lg:grid-cols-8 gap-1.5 lg:gap-2">
               {/* 1. Gross Sales */}
-              <div className="p-2 rounded-xl bg-surface-850 border border-surface-700/60 shadow-xs flex flex-col justify-between">
+              <div className="p-2 rounded-xl bg-surface-850 border border-surface-800/40 shadow-xs flex flex-col justify-between">
                 <div>
                   <span className="text-[10px] font-bold text-surface-400 uppercase tracking-tight block">Gross Sales</span>
-                  <span className="text-[9px] text-surface-500 font-medium block -mt-0.5">Benta</span>
+                  <span className="text-[9px] text-surface-500 font-medium block -mt-0.5">Revenue</span>
                 </div>
                 <p className="text-sm lg:text-base font-extrabold text-surface-100 font-mono mt-0.5">
                   {formatCurrency(activeSummary.totalSales)}
                 </p>
                 <span className="text-[9.5px] text-surface-500 truncate">
-                  {filterType === 'day' ? `Petsa: ${selectedDate.slice(5)}` : 'Kabuuang benta'}
+                  {filterType === 'day' ? `Date: ${selectedDate.slice(5)}` : 'Monthly Total'}
                 </span>
               </div>
 
@@ -736,26 +968,26 @@ export function ReportsPage() {
                 <div className="flex items-center justify-between">
                   <div>
                     <span className="text-[10px] font-bold text-indigo-300 uppercase tracking-tight block">Purchases</span>
-                    <span className="text-[9px] text-indigo-400/80 font-medium block -mt-0.5">In-Order Bili</span>
+                    <span className="text-[9px] text-indigo-400/80 font-medium block -mt-0.5">Restock Orders</span>
                   </div>
-                  <span className="text-[9px] text-indigo-400">📦</span>
+                  <span className="text-[9px] text-indigo-400 font-bold">QTY</span>
                 </div>
                 <p className="text-sm lg:text-base font-extrabold text-indigo-300 font-mono mt-0.5">
                   {formatCurrency(activeSummary.totalInOrder)}
                 </p>
-                <span className="text-[9.5px] text-indigo-400/80 truncate">Halaga ng inorder</span>
+                <span className="text-[9.5px] text-indigo-400/80 truncate">Purchased Goods Value</span>
               </div>
 
               {/* 3. COGS */}
-              <div className="p-2 rounded-xl bg-surface-850 border border-surface-700/60 shadow-xs flex flex-col justify-between">
+              <div className="p-2 rounded-xl bg-surface-850 border border-surface-800/40 shadow-xs flex flex-col justify-between">
                 <div>
                   <span className="text-[10px] font-bold text-amber-400 uppercase tracking-tight block">COGS</span>
-                  <span className="text-[9px] text-surface-500 font-medium block -mt-0.5">Puhunan sa Nabenta</span>
+                  <span className="text-[9px] text-surface-500 font-medium block -mt-0.5">Cost of Goods Sold</span>
                 </div>
                 <p className="text-sm lg:text-base font-extrabold text-amber-300 font-mono mt-0.5">
                   {formatCurrency(activeSummary.totalCogs)}
                 </p>
-                <span className="text-[9.5px] text-surface-500 truncate">Cost ng nabenta</span>
+                <span className="text-[9.5px] text-surface-500 truncate">Direct Product Cost</span>
               </div>
 
               {/* 4. Unsold Value */}
@@ -763,50 +995,50 @@ export function ReportsPage() {
                 <div className="flex items-center justify-between">
                   <div>
                     <span className="text-[10px] font-bold text-sky-300 uppercase tracking-tight block">Ending Stock</span>
-                    <span className="text-[9px] text-sky-400/80 font-medium block -mt-0.5">Natirang Paninda</span>
+                    <span className="text-[9px] text-sky-400/80 font-medium block -mt-0.5">Unsold Asset</span>
                   </div>
                   <span className="text-[9px] text-sky-400 font-bold bg-sky-900/40 px-1 rounded">{activeSummary.totalUnsoldQty} pcs</span>
                 </div>
                 <p className="text-sm lg:text-base font-extrabold text-sky-300 font-mono mt-0.5">
                   {formatCurrency(activeSummary.totalUnsoldCost)}
                 </p>
-                <span className="text-[9.5px] text-sky-400/80 truncate">Puhunan sa freezer</span>
+                <span className="text-[9.5px] text-sky-400/80 truncate">Freezer & Storage Value</span>
               </div>
 
               {/* 5. Gross Profit */}
-              <div className="p-2 rounded-xl bg-surface-850 border border-surface-700/60 shadow-xs flex flex-col justify-between">
+              <div className="p-2 rounded-xl bg-surface-850 border border-surface-800/40 shadow-xs flex flex-col justify-between">
                 <div>
                   <span className="text-[10px] font-bold text-emerald-400 uppercase tracking-tight block">Gross Profit</span>
-                  <span className="text-[9px] text-surface-500 font-medium block -mt-0.5">Kabuuang Tubo</span>
+                  <span className="text-[9px] text-surface-500 font-medium block -mt-0.5">Gross Margin</span>
                 </div>
                 <p className="text-sm lg:text-base font-extrabold text-emerald-300 font-mono mt-0.5">
                   {formatCurrency(activeSummary.totalGrossProfit)}
                 </p>
-                <span className="text-[9.5px] text-surface-500 truncate">Benta minus COGS</span>
+                <span className="text-[9.5px] text-surface-500 truncate">Revenue minus COGS</span>
               </div>
 
               {/* 6. OPEX */}
-              <div className="p-2 rounded-xl bg-surface-850 border border-surface-700/60 shadow-xs flex flex-col justify-between">
+              <div className="p-2 rounded-xl bg-surface-850 border border-surface-800/40 shadow-xs flex flex-col justify-between">
                 <div>
                   <span className="text-[10px] font-bold text-rose-400 uppercase tracking-tight block">Operating Exp.</span>
-                  <span className="text-[9px] text-surface-500 font-medium block -mt-0.5">OPEX Gastos</span>
+                  <span className="text-[9px] text-surface-500 font-medium block -mt-0.5">OPEX Overhead</span>
                 </div>
                 <p className="text-sm lg:text-base font-extrabold text-rose-300 font-mono mt-0.5">
                   {formatCurrency(activeSummary.totalOpex)}
                 </p>
-                <span className="text-[9.5px] text-surface-500 truncate">Uling, bills, gas</span>
+                <span className="text-[9.5px] text-surface-500 truncate">Utilities, rent, supplies</span>
               </div>
 
               {/* 7. Spoilage */}
-              <div className="p-2 rounded-xl bg-surface-850 border border-surface-700/60 shadow-xs flex flex-col justify-between">
+              <div className="p-2 rounded-xl bg-surface-850 border border-surface-800/40 shadow-xs flex flex-col justify-between">
                 <div>
                   <span className="text-[10px] font-bold text-danger-400 uppercase tracking-tight block">Spoilage & Loss</span>
-                  <span className="text-[9px] text-surface-500 font-medium block -mt-0.5">Tapon at Lugi</span>
+                  <span className="text-[9px] text-surface-500 font-medium block -mt-0.5">Waste & Damages</span>
                 </div>
                 <p className="text-sm lg:text-base font-extrabold text-danger-300 font-mono mt-0.5">
                   {formatCurrency(activeSummary.totalSpoilage)}
                 </p>
-                <span className="text-[9.5px] text-surface-500 truncate">Nasunog / tapon</span>
+                <span className="text-[9.5px] text-surface-500 truncate">Discarded / damaged stock</span>
               </div>
 
               {/* 8. Net Income */}
@@ -814,7 +1046,7 @@ export function ReportsPage() {
                 <div className="flex items-center justify-between">
                   <div>
                     <span className="text-[10px] font-bold text-primary-300 uppercase tracking-tight block">Net Profit</span>
-                    <span className="text-[9px] text-primary-400/80 font-medium block -mt-0.5">Malinis na Kita</span>
+                    <span className="text-[9px] text-primary-400/80 font-medium block -mt-0.5">Net Earnings</span>
                   </div>
                   <span className="text-[9px] font-bold bg-primary-900/60 text-primary-300 px-1 rounded border border-primary-600/30">
                     {activeSummary.margin}%
@@ -823,126 +1055,35 @@ export function ReportsPage() {
                 <p className="text-sm lg:text-base font-black text-primary-400 font-mono mt-0.5">
                   {formatCurrency(activeSummary.totalNetIncome)}
                 </p>
-                <span className="text-[9.5px] text-primary-400/90 truncate">Malinis na kita</span>
+                <span className="text-[9.5px] text-primary-400/90 truncate">Net bottom line</span>
               </div>
-            </div>
-          </div>
-
-          {/* Action Toolbar & Section Navigation */}
-          <div className="flex items-center justify-between gap-1.5 flex-shrink-0">
-            {/* Tab switchers: Daily P&L Table vs Expenses Breakdown */}
-            <div className="flex items-center bg-surface-900/80 p-0.5 rounded-lg border border-surface-700/60 shrink-0">
-              <button
-                onClick={() => setActiveTab('daily')}
-                className={`px-2.5 py-1 text-xs font-semibold rounded-md transition-colors cursor-pointer flex items-center gap-1.5 ${
-                  activeTab === 'daily'
-                    ? 'bg-primary-600 text-white shadow-xs'
-                    : 'text-surface-400 hover:text-surface-200'
-                }`}
-              >
-                <span>📅</span>{' '}
-                <span>
-                  {filterType === 'day' ? `Ulat ng Araw (${selectedDate.slice(5)})` : 'Araw-Araw (P&L)'}
-                </span>
-              </button>
-              <button
-                onClick={() => setActiveTab('categories')}
-                className={`px-2.5 py-1 text-xs font-semibold rounded-md transition-colors cursor-pointer flex items-center gap-1.5 ${
-                  activeTab === 'categories'
-                    ? 'bg-primary-600 text-white shadow-xs'
-                    : 'text-surface-400 hover:text-surface-200'
-                }`}
-              >
-                <span>🏷️</span>{' '}
-                <span>
-                  Kada Kategorya ({salesByCategory.length})
-                </span>
-              </button>
-              <button
-                onClick={() => setActiveTab('expenses')}
-                className={`px-2.5 py-1 text-xs font-semibold rounded-md transition-colors cursor-pointer flex items-center gap-1.5 ${
-                  activeTab === 'expenses'
-                    ? 'bg-primary-600 text-white shadow-xs'
-                    : 'text-surface-400 hover:text-surface-200'
-                }`}
-              >
-                <span>💸</span>{' '}
-                <span>
-                  Gastos Ayon sa Kategorya ({expensesByCategory.length})
-                </span>
-              </button>
-            </div>
-
-            {/* Right Tools: View Mode (Cards/Table), CSV, Print */}
-            <div className="flex items-center gap-1.5 shrink-0">
-              {activeTab === 'daily' && (
-                <div className="flex items-center bg-surface-900/80 p-0.5 rounded-lg border border-surface-700/60 shrink-0">
-                  <button
-                    onClick={() => setViewMode('table')}
-                    className={`px-2 py-0.5 text-xs font-medium rounded transition-colors cursor-pointer flex items-center gap-1 ${
-                      viewMode === 'table'
-                        ? 'bg-surface-700 text-surface-100 font-semibold shadow-xs'
-                        : 'text-surface-400 hover:text-surface-200'
-                    }`}
-                    title="Table View (Full Width)"
-                  >
-                    <span>📋</span> <span className="hidden sm:inline">Table</span>
-                  </button>
-                  <button
-                    onClick={() => setViewMode('cards')}
-                    className={`px-2 py-0.5 text-xs font-medium rounded transition-colors cursor-pointer flex items-center gap-1 ${
-                      viewMode === 'cards'
-                        ? 'bg-surface-700 text-surface-100 font-semibold shadow-xs'
-                        : 'text-surface-400 hover:text-surface-200'
-                    }`}
-                    title="Cards View"
-                  >
-                    <span>📱</span> <span className="hidden sm:inline">Cards</span>
-                  </button>
-                </div>
-              )}
-
-              <button
-                onClick={handleExportCSV}
-                className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-surface-800 hover:bg-surface-700 text-surface-200 border border-surface-700/80 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shadow-xs"
-                title="Export complete CSV"
-              >
-                <span>📥</span> <span className="hidden xs:inline">CSV</span>
-              </button>
-              <button
-                onClick={handlePrint}
-                className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-primary-600 hover:bg-primary-500 text-white text-xs font-semibold shadow-xs shadow-primary-600/20 transition-colors cursor-pointer whitespace-nowrap"
-                title="Print report"
-              >
-                <span>🖨️</span> <span className="hidden xs:inline">Print</span>
-              </button>
             </div>
           </div>
 
           {/* Main Content Area: 100% Full-Width (Zero Horizontal Overflow, Maximum Space Usage) */}
           {activeTab === 'daily' ? (
-            <div className="flex-1 min-h-0 bg-surface-850 rounded-xl border border-surface-700/60 flex flex-col overflow-hidden shadow-xs">
+            <div className="flex-1 min-h-0 bg-surface-850 rounded-xl border border-surface-800/40 flex flex-col overflow-hidden shadow-xs">
               {/* Day Filter Active Banner with Subview switchers */}
               {filterType === 'day' && (
-                <div className="px-3 py-1.5 bg-surface-900 border-b border-surface-700/60 flex items-center justify-between gap-2 flex-wrap text-xs">
+                <div className="px-3 py-1.5 bg-surface-900 border-b border-surface-800/40 flex items-center justify-between gap-2 flex-wrap text-xs">
                   <div className="flex items-center gap-2">
                     <span className="font-bold text-primary-300 flex items-center gap-1">
-                      <span>📆</span> Petsa: {selectedDate}
+                      <svg className="w-3.5 h-3.5 text-primary-400" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" /></svg> Date: {selectedDate}
                     </span>
                     {selectedDayMetrics?.hasActivity ? (
                       <span className="text-[10px] text-emerald-400 bg-emerald-950/60 px-1.5 py-0.2 rounded border border-emerald-600/30">
-                        May Naitalang Benta
+                        Transactions Recorded
                       </span>
                     ) : (
                       <span className="text-[10px] text-surface-400 bg-surface-800 px-1.5 py-0.2 rounded">
-                        Walang Aktibidad
+                        No Activity
                       </span>
                     )}
                   </div>
 
                   <div className="flex items-center gap-1">
                     {selectedDayClosing?.items && selectedDayClosing.items.length > 0 && (
-                      <div className="flex items-center bg-surface-800 p-0.5 rounded border border-surface-700/60">
+                      <div className="flex items-center bg-surface-800 p-0.5 rounded border border-surface-800/40">
                         <button
                           onClick={() => setDaySubView('products')}
                           className={`px-2 py-0.5 text-[10.5px] font-medium rounded transition-colors ${
@@ -951,7 +1092,7 @@ export function ReportsPage() {
                               : 'text-surface-400 hover:text-surface-200'
                           }`}
                         >
-                          🥩 Bawat Produkto ({displayedDayClosingItems.length})
+                          Product Breakdown ({displayedDayClosingItems.length})
                         </button>
                         <button
                           onClick={() => setDaySubView('calendar')}
@@ -961,7 +1102,7 @@ export function ReportsPage() {
                               : 'text-surface-400 hover:text-surface-200'
                           }`}
                         >
-                          📅 Buwanang Talaan (1-31)
+                          Monthly Calendar (1-31)
                         </button>
                       </div>
                     )}
@@ -969,7 +1110,7 @@ export function ReportsPage() {
                       onClick={() => setFilterType('month')}
                       className="text-[10px] text-surface-400 hover:text-surface-200 underline ml-1 cursor-pointer"
                     >
-                      Bumalik sa Buwanan
+                      Back to Monthly View
                     </button>
                   </div>
                 </div>
@@ -985,7 +1126,7 @@ export function ReportsPage() {
                         {displayedDayClosingItems.map(it => (
                           <div
                             key={it.product_id}
-                            className="p-2.5 rounded-xl border border-surface-700/60 bg-surface-900/80 shadow-xs flex flex-col justify-between"
+                            className="p-2.5 rounded-xl border border-surface-800/40 bg-surface-900/80 shadow-xs flex flex-col justify-between"
                           >
                             <div className="flex items-center justify-between pb-1.5 border-b border-surface-800/80">
                               <div>
@@ -993,7 +1134,7 @@ export function ReportsPage() {
                                 <span className="text-[10px] text-surface-400 font-mono">{it.sku}</span>
                               </div>
                               <div className="text-right">
-                                <span className="text-[9px] text-emerald-400 uppercase mr-1">Tubo:</span>
+                                <span className="text-[9px] text-emerald-400 uppercase mr-1">Profit:</span>
                                 <span className="text-xs font-bold text-emerald-300 font-mono">
                                   {formatCurrency(it.gross_profit)}
                                 </span>
@@ -1002,30 +1143,30 @@ export function ReportsPage() {
 
                             <div className="pt-2 grid grid-cols-2 gap-1.5 text-[10.5px]">
                               <div className="p-1 rounded bg-surface-800/50">
-                                <span className="text-[9px] text-indigo-300 block truncate">📦 In-Order (Bili)</span>
+                                <span className="text-[9px] text-indigo-300 block truncate">Restocked</span>
                                 <span className="font-bold text-indigo-200 font-mono">
                                   {it.received_qty} pcs ({formatCurrency(it.received_qty * it.unit_cost)})
                                 </span>
                               </div>
                               <div className="p-1 rounded bg-surface-800/50">
-                                <span className="text-[9px] text-sky-300 block truncate">🧊 Natira (Unsold)</span>
+                                <span className="text-[9px] text-sky-300 block truncate">Unsold</span>
                                 <span className="font-bold text-sky-200 font-mono">
                                   {it.unsold_qty} pcs ({formatCurrency(it.unsold_qty * it.unit_cost)})
                                 </span>
                               </div>
                               <div className="p-1 rounded bg-surface-800/50">
-                                <span className="text-[9px] text-surface-400 block truncate">Nabenta ({it.sold_qty} pcs)</span>
+                                <span className="text-[9px] text-surface-400 block truncate">Sold ({it.sold_qty} pcs)</span>
                                 <span className="font-bold text-surface-100 font-mono">{formatCurrency(it.actual_revenue)}</span>
                               </div>
                               <div className="p-1 rounded bg-surface-800/50">
-                                <span className="text-[9px] text-amber-400 block truncate">COGS Puhunan</span>
+                                <span className="text-[9px] text-amber-400 block truncate">Product COGS</span>
                                 <span className="font-bold text-amber-300 font-mono">{formatCurrency(it.cogs)}</span>
                               </div>
                             </div>
 
                             {it.spoilage_qty > 0 && (
                               <div className="mt-1.5 pt-1 border-t border-surface-800/60 flex items-center justify-between text-[10px] text-danger-400">
-                                <span>🔥 Spoilage: {it.spoilage_qty} pcs</span>
+                                <span>Spoilage: {it.spoilage_qty} pcs</span>
                                 <span className="font-mono font-bold">-{formatCurrency(it.spoilage_loss)}</span>
                               </div>
                             )}
@@ -1035,7 +1176,7 @@ export function ReportsPage() {
                     ) : (
                       /* Table for Day Product Breakdown - Fixed widths, ZERO horizontal overflow */
                       <table className="w-full text-left min-w-[720px] border-collapse whitespace-nowrap">
-                        <thead className="sticky top-0 bg-surface-900 border-b border-surface-700/70 z-10 shadow-xs">
+                        <thead className="sticky top-0 bg-surface-900 border-b border-surface-800/40 z-10 shadow-xs">
                           <tr>
                             <th className="px-3 py-2 text-xs font-bold text-surface-400 uppercase tracking-tight">
                               Product Name
@@ -1112,24 +1253,24 @@ export function ReportsPage() {
 
                   {/* Cash Drawer Reconciliation Summary at bottom */}
                   {selectedDayClosing.actual_cash_on_hand !== undefined && (
-                    <div className="px-3 py-2 bg-surface-900 border-t border-surface-700/70 flex items-center justify-between gap-3 text-xs flex-wrap font-mono">
+                    <div className="px-3 py-2 bg-surface-900 border-t border-surface-800/40 flex items-center justify-between gap-3 text-xs flex-wrap font-mono">
                       <div className="flex items-center gap-3">
-                        <span className="text-surface-400 font-sans">💵 Kaha Reconciliation:</span>
+                        <span className="text-surface-400 font-sans">Cash Drawer Reconciliation:</span>
                         <span>
                           Expected: <strong className="text-surface-200">{formatCurrency(selectedDayClosing.expected_cash_on_hand || 0)}</strong>
                         </span>
                         <span>
-                          Actual Kaha: <strong className="text-sky-300">{formatCurrency(selectedDayClosing.actual_cash_on_hand || 0)}</strong>
+                          Actual Drawer Cash: <strong className="text-sky-300">{formatCurrency(selectedDayClosing.actual_cash_on_hand || 0)}</strong>
                         </span>
                       </div>
                       <div>
                         {selectedDayClosing.cash_discrepancy !== undefined && selectedDayClosing.cash_discrepancy !== 0 ? (
                           <span className={selectedDayClosing.cash_discrepancy > 0 ? 'text-emerald-400 font-bold' : 'text-danger-400 font-bold'}>
-                            {selectedDayClosing.cash_discrepancy > 0 ? 'Sobra: +' : 'Kulang: '}
+                            {selectedDayClosing.cash_discrepancy > 0 ? 'Overage: +' : 'Shortage: '}
                             {formatCurrency(selectedDayClosing.cash_discrepancy)}
                           </span>
                         ) : (
-                          <span className="text-emerald-400 font-bold">✓ Balanse ang Kaha</span>
+                          <span className="text-emerald-400 font-bold">Cash Drawer Balanced</span>
                         )}
                       </div>
                     </div>
@@ -1144,7 +1285,7 @@ export function ReportsPage() {
                       <div className="p-2 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2">
                         {paginatedDays.length === 0 ? (
                           <div className="col-span-full py-8 text-center text-xs text-surface-400">
-                            Walang datos sa piniling filter
+                            No records found for the selected filter
                           </div>
                         ) : (
                           paginatedDays.map(day => (
@@ -1158,7 +1299,7 @@ export function ReportsPage() {
                                 day.date === selectedDate && filterType === 'day'
                                   ? 'bg-primary-950/30 border-primary-500/80 ring-1 ring-primary-500/30'
                                   : day.hasActivity
-                                  ? 'bg-surface-900/90 border-surface-700/70 shadow-xs'
+                                  ? 'bg-surface-900/90 border-surface-800/40 shadow-xs'
                                   : 'bg-surface-900/30 border-surface-800/40 opacity-55'
                               }`}
                             >
@@ -1196,11 +1337,11 @@ export function ReportsPage() {
                                   {/* Row 1: Sales & In-Order */}
                                   <div className="grid grid-cols-2 gap-1.5">
                                     <div className="p-1 rounded bg-surface-800/50">
-                                      <span className="text-[9px] text-surface-400 block truncate">Sales Benta</span>
+                                      <span className="text-[9px] text-surface-400 block truncate">Gross Sales</span>
                                       <span className="font-bold text-surface-100 font-mono block truncate">{formatCurrency(day.sales)}</span>
                                     </div>
                                     <div className="p-1 rounded bg-indigo-950/20 border border-indigo-500/20">
-                                      <span className="text-[9px] text-indigo-300 block truncate">📦 In-Order (Bili)</span>
+                                      <span className="text-[9px] text-indigo-300 block truncate">Purchases</span>
                                       <span className="font-bold text-indigo-300 font-mono block truncate">{formatCurrency(day.inOrderCost)}</span>
                                     </div>
                                   </div>
@@ -1208,12 +1349,12 @@ export function ReportsPage() {
                                   {/* Row 2: COGS & Unsold Value */}
                                   <div className="grid grid-cols-2 gap-1.5">
                                     <div className="p-1 rounded bg-surface-800/50">
-                                      <span className="text-[9px] text-amber-400/90 block truncate">COGS (Puhunan)</span>
+                                      <span className="text-[9px] text-amber-400/90 block truncate">Cost of Goods</span>
                                       <span className="font-bold text-amber-300 font-mono block truncate">{formatCurrency(day.cogs)}</span>
                                     </div>
                                     <div className="p-1 rounded bg-sky-950/20 border border-sky-500/20">
                                       <div className="flex items-center justify-between">
-                                        <span className="text-[9px] text-sky-300 block truncate">🧊 Natira (Asset)</span>
+                                        <span className="text-[9px] text-sky-300 block truncate">Unsold Asset</span>
                                         {day.unsoldQty > 0 && <span className="text-[8.5px] text-sky-400 font-semibold">{day.unsoldQty} pcs</span>}
                                       </div>
                                       <span className="font-bold text-sky-300 font-mono block truncate">{formatCurrency(day.unsoldCostValue)}</span>
@@ -1227,7 +1368,7 @@ export function ReportsPage() {
                                       <span className="font-semibold text-emerald-300 font-mono block truncate">{formatCurrency(day.grossProfit)}</span>
                                     </div>
                                     <div>
-                                      <span className="text-rose-400/90 block text-[9px] truncate">OPEX Gastos</span>
+                                      <span className="text-rose-400/90 block text-[9px] truncate">OPEX</span>
                                       <span className="font-semibold text-rose-300 font-mono block truncate">{formatCurrency(day.opex)}</span>
                                     </div>
                                     <div>
@@ -1239,13 +1380,13 @@ export function ReportsPage() {
                                   {/* Cash On-Hand reconciliation footer */}
                                   {day.cashOnHand > 0 && (
                                     <div className="pt-1 border-t border-surface-800/70 flex items-center justify-between text-[10px]">
-                                      <span className="text-surface-400 flex items-center gap-1"><span>💵</span> Kaha On-Hand:</span>
+                                      <span className="text-surface-400 flex items-center gap-1">Drawer Balance:</span>
                                       <span className="font-bold text-sky-400 font-mono">{formatCurrency(day.cashOnHand)}</span>
                                     </div>
                                   )}
                                 </div>
                               ) : (
-                                <p className="text-[10px] text-surface-500 mt-2 italic text-center">Walang transaksyon o aktibidad</p>
+                                <p className="text-[10px] text-surface-500 mt-2 italic text-center">No transactions or activity</p>
                               )}
                             </div>
                           ))
@@ -1254,7 +1395,7 @@ export function ReportsPage() {
                     ) : (
                       /* High-Density Full-Width Table - ZERO Horizontal Scrollbar */
                       <table className="w-full text-left min-w-[760px] border-collapse whitespace-nowrap">
-                        <thead className="sticky top-0 bg-surface-900 border-b border-surface-700/70 z-10 shadow-xs">
+                        <thead className="sticky top-0 bg-surface-900 border-b border-surface-800/40 z-10 shadow-xs">
                           <tr>
                             <th className="px-2.5 py-2 text-xs font-bold text-surface-400 uppercase tracking-tight">
                               Date
@@ -1292,7 +1433,7 @@ export function ReportsPage() {
                           {paginatedDays.length === 0 ? (
                             <tr>
                               <td colSpan={10} className="text-center py-8 text-xs text-surface-400">
-                                Walang datos sa piniling filter
+                                No records found for the selected filter
                               </td>
                             </tr>
                           ) : (
@@ -1393,7 +1534,7 @@ export function ReportsPage() {
                   </div>
 
                   {/* Single-Line Non-Wrapping Pagination Footer */}
-                  <div className="flex items-center justify-between px-2.5 py-1.5 bg-surface-900 border-t border-surface-700/70 text-xs text-surface-300 flex-nowrap shrink-0">
+                  <div className="flex items-center justify-between px-2.5 py-1.5 bg-surface-900 border-t border-surface-800/40 text-xs text-surface-300 flex-nowrap shrink-0">
                     {/* Left: Range and Active Filter Toggle */}
                     <div className="flex items-center gap-1.5 whitespace-nowrap shrink-0">
                       <span className="text-[10.5px] text-surface-400 font-medium">
@@ -1412,10 +1553,10 @@ export function ReportsPage() {
                         className={`px-1.5 py-0.5 rounded text-[10px] font-medium border transition-colors cursor-pointer whitespace-nowrap ${
                           filterActiveOnly
                             ? 'bg-primary-950/70 border-primary-500/50 text-primary-300 font-bold'
-                            : 'bg-surface-800/80 border-surface-700/60 text-surface-400 hover:text-surface-200'
+                            : 'bg-surface-800/80 border-surface-800/40 text-surface-400 hover:text-surface-200'
                         }`}
                       >
-                        {filterActiveOnly ? '✓ Active Days Only' : 'Lahat ng Araw (1-31)'}
+                        {filterActiveOnly ? 'Active Days Only' : 'All Days (1-31)'}
                       </button>
                     </div>
 
@@ -1427,17 +1568,17 @@ export function ReportsPage() {
                           setPageSize(Number(e.target.value));
                           setCurrentPage(1);
                         }}
-                        className="bg-surface-800 border border-surface-700/60 rounded px-1.5 py-0.5 text-[10.5px] text-surface-300 cursor-pointer"
+                        className="bg-surface-800 border border-surface-800/40 rounded px-1.5 py-0.5 text-[10.5px] text-surface-300 cursor-pointer"
                       >
-                        <option value={7}>7 araw</option>
-                        <option value={10}>10 araw</option>
-                        <option value={15}>15 araw</option>
-                        <option value={31}>Lahat (Buong Buwan)</option>
+                        <option value={7}>7 days</option>
+                        <option value={10}>10 days</option>
+                        <option value={15}>15 days</option>
+                        <option value={31}>All (Full Month)</option>
                       </select>
                       <button
                         disabled={currentPage <= 1}
                         onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
-                        className="px-2 py-0.5 rounded bg-surface-800 hover:bg-surface-700 disabled:opacity-40 disabled:cursor-not-allowed text-[10.5px] border border-surface-700/60 text-surface-200 cursor-pointer"
+                        className="px-2 py-0.5 rounded bg-surface-800 hover:bg-surface-700 disabled:opacity-40 disabled:cursor-not-allowed text-[10.5px] border border-surface-800/40 text-surface-200 cursor-pointer"
                       >
                         ← Prev
                       </button>
@@ -1447,7 +1588,7 @@ export function ReportsPage() {
                       <button
                         disabled={currentPage >= totalPages}
                         onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
-                        className="px-2 py-0.5 rounded bg-surface-800 hover:bg-surface-700 disabled:opacity-40 disabled:cursor-not-allowed text-[10.5px] border border-surface-700/60 text-surface-200 cursor-pointer"
+                        className="px-2 py-0.5 rounded bg-surface-800 hover:bg-surface-700 disabled:opacity-40 disabled:cursor-not-allowed text-[10.5px] border border-surface-800/40 text-surface-200 cursor-pointer"
                       >
                         Next →
                       </button>
@@ -1457,37 +1598,37 @@ export function ReportsPage() {
               )}
             </div>
           ) : activeTab === 'categories' ? (
-            /* Benta at Tubo Ayon sa Kategorya Breakdown (100% Full-Width) */
-            <div className="flex-1 min-h-0 bg-surface-850 rounded-xl border border-surface-700/60 flex flex-col overflow-hidden shadow-xs p-3 sm:p-4">
-              <div className="flex items-center justify-between pb-2 border-b border-surface-700/60">
+            /* Category Revenue & Margin Breakdown (100% Full-Width) */
+            <div className="flex-1 min-h-0 bg-surface-850 rounded-xl border border-surface-800/40 flex flex-col overflow-hidden shadow-xs p-3 sm:p-4">
+              <div className="flex items-center justify-between pb-2 border-b border-surface-800/40">
                 <div>
                   <h3 className="text-sm font-bold text-surface-100 flex items-center gap-1.5">
-                    <span>🏷️</span> Benta at Tubo Ayon sa Kategorya
+                    <svg className="w-3.5 h-3.5 text-amber-400" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M7 7h.01M7 3h5c.512 0 1.024.195 1.414.586l7 7a2 2 0 010 2.828l-7 7a2 2 0 01-2.828 0l-7-7A1.994 1.994 0 013 12V7a4 4 0 014-4z" /></svg> Category Revenue & Profit Margins
                   </h3>
                   <p className="text-xs text-surface-400 mt-0.5">
-                    {filterType === 'day' ? `Porsyento at kita kada kategorya para sa petsang ${selectedDate}` : `Porsyento at kita kada kategorya ngayong buwan (${selectedMonth})`}
+                    {filterType === 'day' ? `Revenue share and gross margin by category for date: ${selectedDate}` : `Revenue share and gross margin by category for ${selectedMonth}`}
                   </p>
                 </div>
                 <span className="text-xs font-mono font-bold text-primary-400">
-                  {formatCurrency(activeSummary.totalSales)} kabuuang benta
+                  {formatCurrency(activeSummary.totalSales)} total sales
                 </span>
               </div>
 
               <div className="flex-1 min-h-0 overflow-y-auto pt-3">
                 {salesByCategory.length === 0 ? (
                   <div className="text-center py-12 text-surface-400 text-xs">
-                    Walang naitalang benta sa mga kategorya para sa panahong ito
+                    No sales recorded across categories for this period
                   </div>
                 ) : (
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
                     {salesByCategory.map(item => {
-                      const icon = getCategoryIcon(item.category);
                       return (
-                        <div key={item.category} className="p-3 rounded-xl bg-surface-900/70 border border-surface-700/50 flex flex-col justify-between hover:border-primary-500/40 transition-colors">
+                        <div key={item.category} className="p-3 rounded-xl bg-surface-900/70 border border-surface-800/40 flex flex-col justify-between hover:border-primary-500/40 transition-colors">
                           <div>
                             <div className="flex items-center justify-between text-xs font-medium">
                               <span className="text-surface-100 font-bold truncate flex items-center gap-1.5">
-                                <span>{icon}</span> <span>{item.category}</span>
+                                <CategoryIcon name={item.category} className="w-4 h-4 text-primary-400 shrink-0" />
+                                <span>{item.category}</span>
                               </span>
                               <span className="font-extrabold text-primary-400 font-mono whitespace-nowrap">
                                 {formatCurrency(item.revenue)}
@@ -1501,13 +1642,13 @@ export function ReportsPage() {
                               />
                             </div>
                             <div className="flex items-center justify-between text-[10px] text-surface-400 mt-1 font-mono">
-                              <span>{item.itemsCount} nabenta</span>
-                              <span>{item.revPct}% ng kabuuan</span>
+                              <span>{item.itemsCount} sold</span>
+                              <span>{item.revPct}% of total</span>
                             </div>
                           </div>
 
                           <div className="mt-3 pt-2 border-t border-surface-800/80 flex items-center justify-between text-[11px]">
-                            <span className="text-surface-400">Est. Tubo:</span>
+                            <span className="text-surface-400">Est. Margin:</span>
                             <div className="flex items-baseline gap-1.5 font-mono">
                               <span className="font-bold text-emerald-400">{formatCurrency(item.grossProfit)}</span>
                               <span className="text-[10px] text-surface-500 font-medium">({item.marginPct}%)</span>
@@ -1520,16 +1661,167 @@ export function ReportsPage() {
                 )}
               </div>
             </div>
-          ) : (
-            /* Gastos Ayon sa Kategorya Breakdown (100% Full-Width) */
-            <div className="flex-1 min-h-0 bg-surface-850 rounded-xl border border-surface-700/60 flex flex-col overflow-hidden shadow-xs p-3 sm:p-4">
-              <div className="flex items-center justify-between pb-2 border-b border-surface-700/60">
+          ) : activeTab === 'sales_rush' ? (
+            /* ── STOREHUB SALES RUSH & PRODUCT MIX INTELLIGENCE ── */
+            <div className="flex-1 min-h-0 bg-surface-850 rounded-xl border border-surface-800/40 flex flex-col overflow-hidden shadow-xs p-3 sm:p-4 space-y-4">
+              {/* Header */}
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-3 border-b border-surface-800/40 gap-2">
                 <div>
                   <h3 className="text-sm font-bold text-surface-100 flex items-center gap-1.5">
-                    <span>💸</span> Gastos Ayon sa Kategorya (OPEX Breakdown)
+                    <svg className="w-3.5 h-3.5 text-amber-400" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 10V3L4 14h7v7l9-11h-7z" /></svg> Hourly Sales Rush & Velocity Analysis
                   </h3>
                   <p className="text-xs text-surface-400 mt-0.5">
-                    {filterType === 'day' ? `Gastos para sa petsang ${selectedDate}: ` : `Kabuuang nagastos ngayong buwan (${selectedMonth}): `}
+                    {filterType === 'day' ? `Rush hours and velocity matrix for date: ${selectedDate}` : `Peak hours and velocity matrix for ${selectedMonth}`}
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="text-[11px] px-2.5 py-1 rounded-lg bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 font-bold font-mono">
+                    Peak Hour: {hourlyAnalysis.peakHour.label} ({formatCurrency(hourlyAnalysis.peakHour.sales)})
+                  </span>
+                </div>
+              </div>
+
+              <div className="flex-1 min-h-0 overflow-y-auto space-y-4 pr-1">
+                {/* 1. Order Type Distribution Cards */}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  <div className="p-3 rounded-xl bg-surface-900 border border-surface-800 flex items-center justify-between">
+                    <div>
+                      <p className="text-[10px] font-bold text-surface-400 uppercase tracking-wider">Dine-In</p>
+                      <p className="text-sm sm:text-base font-black text-emerald-400 mt-0.5 font-mono">
+                        {formatCurrency(hourlyAnalysis.orderTypes.dineIn.sales)}
+                      </p>
+                      <p className="text-[10px] text-surface-400 font-mono">{hourlyAnalysis.orderTypes.dineIn.count} transactions</p>
+                    </div>
+                    <svg className="w-6 h-6 text-primary-400" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" /></svg>
+                  </div>
+                  <div className="p-3 rounded-xl bg-surface-900 border border-surface-800 flex items-center justify-between">
+                    <div>
+                      <p className="text-[10px] font-bold text-surface-400 uppercase tracking-wider">Takeout</p>
+                      <p className="text-sm sm:text-base font-black text-primary-400 mt-0.5 font-mono">
+                        {formatCurrency(hourlyAnalysis.orderTypes.takeout.sales)}
+                      </p>
+                      <p className="text-[10px] text-surface-400 font-mono">{hourlyAnalysis.orderTypes.takeout.count} transactions</p>
+                    </div>
+                    <svg className="w-6 h-6 text-amber-400" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M16 11V7a4 4 0 00-8 0v4M5 9h14l1 12H4L5 9z" /></svg>
+                  </div>
+                  <div className="p-3 rounded-xl bg-surface-900 border border-surface-800 flex items-center justify-between">
+                    <div>
+                      <p className="text-[10px] font-bold text-surface-400 uppercase tracking-wider">Delivery</p>
+                      <p className="text-sm sm:text-base font-black text-amber-400 mt-0.5 font-mono">
+                        {formatCurrency(hourlyAnalysis.orderTypes.delivery.sales)}
+                      </p>
+                      <p className="text-[10px] text-surface-400 font-mono">{hourlyAnalysis.orderTypes.delivery.count} transactions</p>
+                    </div>
+                    <svg className="w-6 h-6 text-emerald-400" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 10V3L4 14h7v7l9-11h-7z" /></svg>
+                  </div>
+                </div>
+
+                {/* 2. Hourly Sales Bar Chart */}
+                <div className="p-3.5 rounded-xl bg-surface-900 border border-surface-800 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <h4 className="text-xs font-bold text-surface-200 flex items-center gap-1.5">
+                      24-Hour Sales Rush Pattern (06:00 - 23:00)
+                    </h4>
+                    <span className="text-[10px] text-surface-400 font-mono">Total Volume: {formatCurrency(hourlyAnalysis.totalSales)}</span>
+                  </div>
+                  <div className="h-56 w-full pt-2">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <BarChart data={hourlyAnalysis.chartData} margin={{ top: 5, right: 10, left: -10, bottom: 0 }}>
+                        <CartesianGrid strokeDasharray="3 3" stroke="#334155" opacity={0.4} />
+                        <XAxis dataKey="label" stroke="#64748b" fontSize={10} tickLine={false} />
+                        <YAxis stroke="#64748b" fontSize={10} tickLine={false} tickFormatter={(v: number) => `₱${v >= 1000 ? `${(v / 1000).toFixed(0)}k` : v}`} />
+                        <Tooltip
+                          contentStyle={{ backgroundColor: '#0f172a', borderColor: '#334155', borderRadius: '0.75rem', fontSize: '11px' }}
+                          formatter={(value: any) => [formatCurrency(Number(value) || 0), 'Sales']}
+                          labelStyle={{ color: '#94a3b8', fontWeight: 'bold' }}
+                        />
+                        <Bar dataKey="sales" fill="#10b981" radius={[4, 4, 0, 0]} />
+                      </BarChart>
+                    </ResponsiveContainer>
+                  </div>
+                </div>
+
+                {/* 3. Product Mix & Velocity Ranking */}
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+                  {/* Top 10 Fast-Moving Best Sellers */}
+                  <div className="p-3 rounded-xl bg-surface-900 border border-surface-800 space-y-2">
+                    <div className="flex items-center justify-between pb-1 border-b border-surface-800">
+                      <h4 className="text-xs font-bold text-surface-200 flex items-center gap-1.5">
+                        Top 10 Fast-Moving Items (By Volume)
+                      </h4>
+                      <span className="text-[10px] text-emerald-400 font-bold">Best Sellers</span>
+                    </div>
+                    {productMix.topFastMoving.length === 0 ? (
+                      <p className="text-xs text-surface-500 text-center py-6">No product sales recorded in this period.</p>
+                    ) : (
+                      <div className="divide-y divide-surface-800/60 font-mono text-xs">
+                        {productMix.topFastMoving.map((item, idx) => (
+                          <div key={item.id} className="py-1.5 flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-2 min-w-0">
+                              <span className={`w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-black shrink-0 ${
+                                idx === 0 ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40' :
+                                idx === 1 ? 'bg-slate-400/20 text-slate-300 border border-slate-400/40' :
+                                idx === 2 ? 'bg-amber-700/20 text-amber-500 border border-amber-700/40' :
+                                'bg-surface-800 text-surface-400'
+                              }`}>
+                                {idx + 1}
+                              </span>
+                              <div className="min-w-0">
+                                <p className="text-surface-100 font-sans font-semibold text-xs truncate">{item.name}</p>
+                                <p className="text-[10px] text-surface-500 font-sans">{item.category}</p>
+                              </div>
+                            </div>
+                            <div className="text-right shrink-0">
+                              <p className="text-surface-100 font-bold">{item.quantity} sold</p>
+                              <p className="text-[10px] text-emerald-400">{formatCurrency(item.revenue)}</p>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Slow-Moving / Zero Movement Alert */}
+                  <div className="p-3 rounded-xl bg-surface-900 border border-surface-800 space-y-2">
+                    <div className="flex items-center justify-between pb-1 border-b border-surface-800">
+                      <h4 className="text-xs font-bold text-surface-200 flex items-center gap-1.5">
+                        Slow-Moving / Zero-Sale Items
+                      </h4>
+                      <span className="text-[10px] text-amber-400 font-bold">Needs Promo / Push</span>
+                    </div>
+                    {productMix.slowMoving.length === 0 ? (
+                      <p className="text-xs text-surface-500 text-center py-6">All active catalog products have sales activity!</p>
+                    ) : (
+                      <div className="divide-y divide-surface-800/60 font-mono text-xs">
+                        {productMix.slowMoving.map((item) => (
+                          <div key={item.id} className="py-1.5 flex items-center justify-between gap-2">
+                            <div className="min-w-0">
+                              <p className="text-surface-200 font-sans font-medium text-xs truncate">{item.name}</p>
+                              <p className="text-[10px] text-surface-500 font-sans">{item.category}</p>
+                            </div>
+                            <div className="text-right shrink-0">
+                              <span className="text-[10px] px-2 py-0.5 rounded bg-amber-500/10 text-amber-400 border border-amber-500/20 font-sans font-bold">
+                                {item.stock} in stock (0 sold)
+                              </span>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            </div>
+          ) : (
+            /* Operating Expenses by Category Breakdown (100% Full-Width) */
+            <div className="flex-1 min-h-0 bg-surface-850 rounded-xl border border-surface-800/40 flex flex-col overflow-hidden shadow-xs p-3 sm:p-4">
+              <div className="flex items-center justify-between pb-2 border-b border-surface-800/40">
+                <div>
+                  <h3 className="text-sm font-bold text-surface-100 flex items-center gap-1.5">
+                    <svg className="w-3.5 h-3.5 text-rose-400" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 9V7a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2m2 4h10a2 2 0 002-2v-6a2 2 0 00-2-2H9a2 2 0 00-2 2v6a2 2 0 002 2zm7-5a2 2 0 11-4 0 2 2 0 014 0z" /></svg> Operating Expenses by Category (OPEX Breakdown)
+                  </h3>
+                  <p className="text-xs text-surface-400 mt-0.5">
+                    {filterType === 'day' ? `Operating expenses for date ${selectedDate}: ` : `Total expenses for month (${selectedMonth}): `}
                     <span className="font-bold text-rose-300 font-mono">{formatCurrency(activeSummary.totalOpex)}</span>
                   </p>
                 </div>
@@ -1538,14 +1830,14 @@ export function ReportsPage() {
               <div className="flex-1 min-h-0 overflow-y-auto pt-3">
                 {expensesByCategory.length === 0 ? (
                   <div className="text-center py-12 text-surface-400 text-xs">
-                    Walang naitalang operating expenses para sa panahong ito
+                    No operating expenses recorded for this period
                   </div>
                 ) : (
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
                     {expensesByCategory.map(item => {
                       const pct = activeSummary.totalOpex > 0 ? ((item.amount / activeSummary.totalOpex) * 100).toFixed(1) : '0';
                       return (
-                        <div key={item.category} className="p-3 rounded-xl bg-surface-900/70 border border-surface-700/50 flex flex-col justify-between">
+                        <div key={item.category} className="p-3 rounded-xl bg-surface-900/70 border border-surface-800/40 flex flex-col justify-between">
                           <div className="flex items-center justify-between text-xs font-medium">
                             <span className="text-surface-200 font-semibold truncate pr-2">{item.category}</span>
                             <span className="font-bold text-surface-100 font-mono whitespace-nowrap">{formatCurrency(item.amount)}</span>

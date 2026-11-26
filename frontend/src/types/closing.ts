@@ -57,6 +57,9 @@ export interface DailyClosing {
   actual_cash_on_hand?: number;   // Aktwal na binilang na cash sa kaha bago magsara
   cash_discrepancy?: number;      // actual_cash_on_hand - expected_cash_on_hand
   cash_denominations?: CashDenominations; // Bilangan ng barya at pera sa kaha
+  discrepancy_reason?: string;    // Reason code when actual count != expected
+  discrepancy_note?: string;      // Detailed explanation note from cashier/auditor
+  audited_by?: string;            // Cashier / Manager who physically audited the register
   notes?: string;
   finalized_at?: string;
   created_at: string;

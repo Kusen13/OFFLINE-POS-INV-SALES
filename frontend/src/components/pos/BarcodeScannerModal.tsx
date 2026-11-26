@@ -85,7 +85,7 @@ export function BarcodeScannerModal({ isOpen, onClose, onScan }: BarcodeScannerM
       } catch (err: any) {
         if (!mounted) return;
         console.warn('Barcode camera start error:', err);
-        setError('Hindi ma-access ang camera. Siguraduhing pinayagan ang camera permission o gamitin ang manual input sa ibaba.');
+        setError('Camera access denied. Please grant camera permission or use manual barcode entry below.');
         setScanning(false);
       }
     };
@@ -134,21 +134,29 @@ export function BarcodeScannerModal({ isOpen, onClose, onScan }: BarcodeScannerM
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-md animate-fade-in">
-      <div className="w-full max-w-sm bg-surface-900 border border-surface-700 rounded-3xl shadow-2xl overflow-hidden flex flex-col">
+      <div className="w-full max-w-sm bg-surface-900 border border-surface-800/80 rounded-3xl shadow-2xl overflow-hidden flex flex-col">
         {/* Header */}
-        <div className="px-4 py-3 bg-surface-850 border-b border-surface-700/60 flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <span className="text-xl">📷</span>
+        <div className="px-4 py-3 bg-surface-850 border-b border-surface-800/60 flex items-center justify-between">
+          <div className="flex items-center gap-2.5">
+            <div className="w-8 h-8 rounded-lg bg-surface-800 border border-surface-700/60 flex items-center justify-center text-primary-400">
+              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z" />
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 13a3 3 0 11-6 0 3 3 0 016 0z" />
+              </svg>
+            </div>
             <div>
               <h3 className="text-sm font-bold text-surface-50">Camera Barcode Scanner</h3>
-              <p className="text-[10px] text-surface-400">Itapat ang camera sa barcode ng paninda</p>
+              <p className="text-[10px] text-surface-400">Align camera with product barcode</p>
             </div>
           </div>
           <button
             onClick={handleClose}
             className="p-1.5 rounded-xl bg-surface-800 text-surface-400 hover:text-white transition-colors cursor-pointer"
+            aria-label="Close"
           >
-            ✕
+            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+            </svg>
           </button>
         </div>
 
@@ -158,7 +166,11 @@ export function BarcodeScannerModal({ isOpen, onClose, onScan }: BarcodeScannerM
 
           {error ? (
             <div className="absolute inset-0 p-6 flex flex-col items-center justify-center text-center bg-surface-950/95 space-y-3">
-              <span className="text-4xl">⚠️</span>
+              <div className="w-12 h-12 rounded-full bg-rose-500/20 text-rose-400 flex items-center justify-center">
+                <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
+                </svg>
+              </div>
               <p className="text-xs text-rose-300 font-medium">{error}</p>
               <button
                 type="button"
@@ -168,7 +180,7 @@ export function BarcodeScannerModal({ isOpen, onClose, onScan }: BarcodeScannerM
                 }}
                 className="px-4 py-2 rounded-xl bg-surface-800 text-surface-200 text-xs font-bold hover:bg-surface-700"
               >
-                Subukan Muli
+                Retry Scanner
               </button>
             </div>
           ) : scanning ? (
@@ -181,14 +193,14 @@ export function BarcodeScannerModal({ isOpen, onClose, onScan }: BarcodeScannerM
         </div>
 
         {/* Manual Input Fallback */}
-        <div className="p-4 bg-surface-900 border-t border-surface-700/60 space-y-3">
+        <div className="p-4 bg-surface-900 border-t border-surface-800/60 space-y-3">
           <form onSubmit={handleManualSubmit} className="flex gap-2">
             <input
               type="text"
               value={manualCode}
               onChange={e => setManualCode(e.target.value)}
-              placeholder="O i-type ang Barcode / SKU dito..."
-              className="flex-1 py-2 px-3 rounded-xl bg-surface-800 border border-surface-700 text-surface-100 text-xs font-mono placeholder:text-surface-500 focus:outline-none focus:border-primary-500"
+              placeholder="Or type Barcode / SKU here..."
+              className="flex-1 py-2 px-3 rounded-xl bg-surface-800 border border-surface-800/80 text-surface-100 text-xs font-mono placeholder:text-surface-500 focus:outline-none focus:border-primary-500"
             />
             <button
               type="submit"
@@ -200,7 +212,7 @@ export function BarcodeScannerModal({ isOpen, onClose, onScan }: BarcodeScannerM
           </form>
 
           <p className="text-[11px] text-surface-500 text-center">
-            Pwedeng gamitin ang camera sa phone, tablet, o webcam ng laptop.
+            Compatible with phone, tablet, or laptop webcam.
           </p>
         </div>
       </div>

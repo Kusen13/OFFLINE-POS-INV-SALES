@@ -184,6 +184,7 @@ function createCustomer(PDO $pdo): void {
     }
 
     $uuid = generateUUID();
+    $businessType = sanitizeString($data['business_type'] ?? 'all');
     $phone = sanitizeString($data['phone'] ?? null);
     $address = sanitizeString($data['address'] ?? null);
     $creditLimit = sanitizeDecimal($data['credit_limit'] ?? 0);
@@ -193,12 +194,13 @@ function createCustomer(PDO $pdo): void {
     $pdo->beginTransaction();
     try {
         $stmt = $pdo->prepare('
-            INSERT INTO customers (uuid, name, phone, address, credit_limit, current_balance, notes, is_active, created_at, updated_at)
-            VALUES (:uuid, :name, :phone, :address, :credit_limit, :current_balance, :notes, 1, NOW(), NOW())
+            INSERT INTO customers (uuid, name, business_type, phone, address, credit_limit, current_balance, notes, is_active, created_at, updated_at)
+            VALUES (:uuid, :name, :btype, :phone, :address, :credit_limit, :current_balance, :notes, 1, NOW(), NOW())
         ');
         $stmt->execute([
             ':uuid' => $uuid,
             ':name' => $name,
+            ':btype' => $businessType,
             ':phone' => $phone,
             ':address' => $address,
             ':credit_limit' => $creditLimit,
@@ -255,6 +257,7 @@ function updateCustomer(PDO $pdo, int $id): void {
         jsonError('Kailangan ilagay ang pangalan ng Suki', 400);
     }
 
+    $businessType = isset($data['business_type']) ? sanitizeString($data['business_type']) : 'all';
     $phone = sanitizeString($data['phone'] ?? null);
     $address = sanitizeString($data['address'] ?? null);
     $creditLimit = sanitizeDecimal($data['credit_limit'] ?? 0);
@@ -262,12 +265,13 @@ function updateCustomer(PDO $pdo, int $id): void {
 
     $stmt = $pdo->prepare('
         UPDATE customers 
-        SET name = :name, phone = :phone, address = :address, credit_limit = :credit_limit, notes = :notes, updated_at = NOW()
+        SET name = :name, business_type = :btype, phone = :phone, address = :address, credit_limit = :credit_limit, notes = :notes, updated_at = NOW()
         WHERE id = :id AND is_active = 1
     ');
     $stmt->execute([
         ':id' => $id,
         ':name' => $name,
+        ':btype' => $businessType,
         ':phone' => $phone,
         ':address' => $address,
         ':credit_limit' => $creditLimit,

@@ -18,6 +18,8 @@ import { SyncPage } from './pages/dashboard/SyncPage';
 import { PricePage } from './pages/dashboard/PricePage';
 import { SettingsPage } from './pages/dashboard/SettingsPage';
 import { NotFoundPage } from './pages/NotFoundPage';
+import { RoleProtectedRoute } from './components/common/RoleProtectedRoute';
+import { useAuthStore } from './features/security/authStore';
 import { useSyncStore } from './features/sync/syncStore';
 import { seedDefaultData } from './db/seedData';
 import { clearFailedSales } from './db/salesRepository';
@@ -110,25 +112,30 @@ function App() {
     <Routes>
       {/* All Application Pages Wrapped in Unified AppShell */}
       <Route element={<AppShell />}>
+        {/* Cashier & Frontline Accessible Routes */}
         <Route path="/pos" element={<POSPage />} />
         <Route path="/customers" element={<CustomersPage />} />
-        <Route path="/dashboard" element={<DashboardPage />} />
-        <Route path="/products" element={<ProductsPage />} />
-        <Route path="/categories" element={<CategoriesPage />} />
-        <Route path="/inventory" element={<InventoryPage />} />
-        <Route path="/suppliers" element={<SuppliersPage />} />
-        <Route path="/closing" element={<DailyClosingPage />} />
-        <Route path="/reorder" element={<ReorderPage />} />
         <Route path="/sales" element={<SalesHistoryPage />} />
-        <Route path="/expenses" element={<ExpensesPage />} />
-        <Route path="/bills" element={<BillsPage />} />
-        <Route path="/reports" element={<ReportsPage />} />
-        <Route path="/prices" element={<PricePage />} />
         <Route path="/sync" element={<SyncPage />} />
-        <Route path="/settings" element={<SettingsPage />} />
+
+        {/* Manager & Supervisor Accessible Routes */}
+        <Route path="/closing" element={<RoleProtectedRoute minRole="manager"><DailyClosingPage /></RoleProtectedRoute>} />
+        <Route path="/reorder" element={<RoleProtectedRoute minRole="manager"><ReorderPage /></RoleProtectedRoute>} />
+        <Route path="/products" element={<RoleProtectedRoute minRole="manager"><ProductsPage /></RoleProtectedRoute>} />
+        <Route path="/categories" element={<RoleProtectedRoute minRole="manager"><CategoriesPage /></RoleProtectedRoute>} />
+        <Route path="/inventory" element={<RoleProtectedRoute minRole="manager"><InventoryPage /></RoleProtectedRoute>} />
+        <Route path="/suppliers" element={<RoleProtectedRoute minRole="manager"><SuppliersPage /></RoleProtectedRoute>} />
+        <Route path="/prices" element={<RoleProtectedRoute minRole="manager"><PricePage /></RoleProtectedRoute>} />
+        <Route path="/expenses" element={<RoleProtectedRoute minRole="manager"><ExpensesPage /></RoleProtectedRoute>} />
+
+        {/* Store Owner Only Routes */}
+        <Route path="/dashboard" element={<RoleProtectedRoute minRole="owner"><DashboardPage /></RoleProtectedRoute>} />
+        <Route path="/reports" element={<RoleProtectedRoute minRole="owner"><ReportsPage /></RoleProtectedRoute>} />
+        <Route path="/bills" element={<RoleProtectedRoute minRole="owner"><BillsPage /></RoleProtectedRoute>} />
+        <Route path="/settings" element={<RoleProtectedRoute minRole="owner"><SettingsPage /></RoleProtectedRoute>} />
       </Route>
 
-      {/* Default redirect - mobile goes to POS, desktop to dashboard */}
+      {/* Default redirect - mobile/cashier to POS, manager to closing, owner to dashboard */}
       <Route path="/" element={<SmartRedirect />} />
       <Route path="*" element={<NotFoundPage />} />
     </Routes>
@@ -136,12 +143,18 @@ function App() {
 }
 
 /**
- * Redirect based on screen size:
- * Mobile/tablet → POS, Desktop → Dashboard
+ * Redirect based on user role and screen size:
+ * Cashier → POS
+ * Manager → Daily Closing (Operations)
+ * Owner → Dashboard (or POS on mobile)
  */
 function SmartRedirect() {
+  const { currentStaff } = useAuthStore();
   const isMobile = window.innerWidth < 1024;
-  return <Navigate to={isMobile ? '/pos' : '/dashboard'} replace />;
+  if (isMobile) return <Navigate to="/pos" replace />;
+  if (currentStaff.role === 'cashier') return <Navigate to="/pos" replace />;
+  if (currentStaff.role === 'manager') return <Navigate to="/closing" replace />;
+  return <Navigate to="/dashboard" replace />;
 }
 
 export default App;

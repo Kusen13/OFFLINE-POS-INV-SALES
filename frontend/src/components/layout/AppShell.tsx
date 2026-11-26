@@ -6,8 +6,10 @@
 import { Outlet, NavLink, useLocation } from 'react-router-dom';
 import { useState, useEffect, useMemo } from 'react';
 import { SyncStatusBar } from '../SyncStatusBar';
-import { NAV_ITEMS, NAV_GROUPS } from './navItems';
+import { NAV_ITEMS, NAV_GROUPS, ROLE_HIERARCHY } from './navItems';
+import { NavIcon } from './NavIcon';
 import { useAuthStore } from '../../features/security/authStore';
+import { StaffLockModal } from '../pos/StaffLockModal';
 import { useStoreProfile } from '../../hooks/useStoreProfile';
 
 export function AppShell() {
@@ -16,7 +18,8 @@ export function AppShell() {
   const { storeName, storeSubtitle, storeLogo } = useStoreProfile();
 
   // Role-Based Security Store
-  const { isOwner, lockToCashier, unlockToOwner } = useAuthStore();
+  const { isOwner, isManager, isCashier, currentStaff, lockToCashier, unlockToOwner } = useAuthStore();
+  const [isStaffLockOpen, setIsStaffLockOpen] = useState(false);
   const [isPinModalOpen, setIsPinModalOpen] = useState(false);
   const [pinInput, setPinInput] = useState('');
   const [pinError, setPinError] = useState('');
@@ -54,7 +57,7 @@ export function AppShell() {
     return NAV_ITEMS.find(item => item.path === location.pathname) || {
       path: location.pathname,
       label: 'POS & Inventory',
-      icon: '⚡',
+      icon: 'cart',
       desc: 'Point of Sale & Cafeteria System',
     };
   }, [location.pathname]);
@@ -106,20 +109,20 @@ export function AppShell() {
       {/* Sidebar - slide-out drawer on mobile/tablet, permanent on desktop (lg:) */}
       <aside
         className={`
-          fixed inset-y-0 left-0 z-50 w-72 max-w-[85vw] bg-surface-900 border-r border-surface-700/60 flex flex-col
+          fixed inset-y-0 left-0 z-50 w-72 max-w-[85vw] bg-surface-900 border-r border-surface-800/80 flex flex-col
           transform transition-transform duration-200 ease-out shadow-2xl lg:shadow-none
           lg:static lg:translate-x-0 lg:w-72 lg:shrink-0
           ${sidebarOpen ? 'translate-x-0' : '-translate-x-full'}
         `}
       >
         {/* Header / Brand */}
-        <div className="flex items-center justify-between px-5 py-4 border-b border-surface-700/50 flex-shrink-0">
+        <div className="flex items-center justify-between px-5 py-4 border-b border-surface-800/60 flex-shrink-0">
           <div className="flex items-center gap-3 min-w-0">
             {storeLogo ? (
               <img
                 src={storeLogo}
                 alt={storeName}
-                className="w-9 h-9 rounded-xl object-cover border border-surface-700/80 shrink-0 shadow-xs"
+                className="w-9 h-9 rounded-xl object-cover border border-surface-800/60 shrink-0 shadow-xs"
               />
             ) : (
               <div className="w-9 h-9 rounded-xl bg-primary-600 border border-primary-500/40 flex items-center justify-center text-white font-black text-base shadow-xs shrink-0">
@@ -146,10 +149,11 @@ export function AppShell() {
         </div>
 
         {/* Navigation Drawer Accordion List */}
-        <nav className="flex-1 px-3 py-2 space-y-1.5 overflow-y-auto">
+        <nav className="flex-1 px-3 py-3 space-y-3 overflow-y-auto">
           {NAV_GROUPS.map((group) => {
+            const userRoleWeight = ROLE_HIERARCHY[currentStaff.role] || (isOwner ? 3 : isManager ? 2 : 1);
             const groupItems = NAV_ITEMS.filter(
-              (item) => item.group === group.key && !item.hideFromSidebar && (isOwner || !item.ownerOnly)
+              (item) => item.group === group.key && !item.hideFromSidebar && userRoleWeight >= (ROLE_HIERARCHY[item.minRole] || 1)
             );
             if (groupItems.length === 0) return null;
 
@@ -157,37 +161,34 @@ export function AppShell() {
             const hasActiveRoute = groupItems.some(it => it.path === location.pathname);
 
             return (
-              <div key={group.key} className="rounded-xl border border-surface-800/80 bg-surface-950/30 overflow-hidden">
-                {/* Group Drawer Trigger */}
+              <div key={group.key} className="space-y-1">
+                {/* Group Section Header */}
                 <button
                   type="button"
                   onClick={() => toggleGroup(group.key)}
-                  className={`w-full flex items-center justify-between px-3 py-2 text-xs font-bold transition-all cursor-pointer select-none ${
+                  className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer select-none ${
                     hasActiveRoute
-                      ? 'text-primary-300 bg-surface-800/60'
-                      : 'text-surface-400 hover:text-surface-200 hover:bg-surface-800/30'
+                      ? 'text-surface-200'
+                      : 'text-surface-400 hover:text-surface-200 hover:bg-surface-800/40'
                   }`}
                 >
                   <div className="flex items-center gap-2 min-w-0">
-                    <span className="text-sm shrink-0">{group.icon}</span>
-                    <span className="tracking-wide uppercase text-[11px] font-bold truncate">{group.label}</span>
-                    <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-surface-800 text-surface-400 font-mono shrink-0">
-                      {groupItems.length}
-                    </span>
+                    <NavIcon name={group.icon} className={`w-3.5 h-3.5 shrink-0 ${hasActiveRoute ? 'text-primary-400' : 'text-surface-400'}`} />
+                    <span className="tracking-wider uppercase text-[10px] font-bold truncate">{group.label}</span>
                   </div>
                   <svg
-                    className={`w-3.5 h-3.5 shrink-0 transition-transform duration-200 ${isOpen ? 'rotate-90 text-primary-400' : 'text-surface-500'}`}
+                    className={`w-3.5 h-3.5 shrink-0 text-surface-500 transition-transform duration-200 ${isOpen ? 'rotate-90 text-primary-400' : ''}`}
                     fill="none"
                     viewBox="0 0 24 24"
                     stroke="currentColor"
                   >
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M9 5l7 7-7 7" />
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
                   </svg>
                 </button>
 
                 {/* Drawer Items */}
                 {isOpen && (
-                  <div className="p-1.5 space-y-1 border-t border-surface-800/50 bg-surface-900/50">
+                  <div className="space-y-0.5 pl-1.5">
                     {groupItems.map((item) => {
                       const isActive = location.pathname === item.path;
                       return (
@@ -195,17 +196,14 @@ export function AppShell() {
                           key={item.path}
                           to={item.path}
                           onClick={() => setSidebarOpen(false)}
-                          className={`flex items-center gap-2.5 px-3 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition-all duration-150 ${
+                          className={`flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-xs font-medium transition-all duration-150 ${
                             isActive
-                              ? 'bg-primary-600/25 text-primary-300 border border-primary-500/40 shadow-xs'
-                              : 'text-surface-300 hover:bg-surface-800/80 hover:text-surface-100 border border-transparent'
+                              ? 'bg-primary-600 text-white font-semibold shadow-xs'
+                              : 'text-surface-300 hover:bg-surface-800/80 hover:text-surface-100'
                           }`}
                         >
-                          <span className="text-base shrink-0">{item.icon}</span>
+                          <NavIcon name={item.icon} className={`w-4 h-4 shrink-0 ${isActive ? 'text-white' : 'text-surface-400'}`} />
                           <span className="truncate flex-1 text-left">{item.label}</span>
-                          {isActive && (
-                            <span className="w-1.5 h-1.5 rounded-full bg-primary-400 shrink-0" />
-                          )}
                         </NavLink>
                       );
                     })}
@@ -217,57 +215,35 @@ export function AppShell() {
         </nav>
 
         {/* Footer / User Profile & System Status */}
-        <div className="p-3 border-t border-surface-800 bg-surface-950/60 space-y-2 flex-shrink-0 safe-area-bottom">
-          {/* Pinned User Role Card */}
-          {isOwner ? (
-            <div className="flex items-center justify-between p-2 rounded-xl bg-surface-800/80 border border-surface-700/60">
-              <div className="flex items-center gap-2 min-w-0">
-                <span className="w-6 h-6 rounded-md bg-amber-500/15 text-amber-300 border border-amber-500/30 flex items-center justify-center text-xs shrink-0">
-                  👑
-                </span>
-                <div className="min-w-0">
-                  <p className="text-xs font-bold text-surface-100 truncate leading-none">Administrator</p>
-                  <p className="text-[10px] text-surface-400 truncate mt-0.5">Full Access Granted</p>
-                </div>
+        <div className="p-3 border-t border-surface-800/80 bg-surface-950/60 space-y-2 flex-shrink-0 safe-area-bottom">
+          {/* Pinned StoreHub User Role Card */}
+          <div className="flex items-center justify-between p-2 rounded-xl bg-surface-900 border border-surface-800">
+            <div className="flex items-center gap-2 min-w-0">
+              <span className={`w-6 h-6 rounded-md flex items-center justify-center text-xs shrink-0 ${
+                isOwner ? 'bg-amber-500/10 text-amber-400 border border-amber-500/20' :
+                isManager ? 'bg-purple-500/10 text-purple-400 border border-purple-500/20' :
+                'bg-primary-500/10 text-primary-400 border border-primary-500/20'
+              }`}>
+                <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
+                </svg>
+              </span>
+              <div className="min-w-0">
+                <p className="text-xs font-semibold text-surface-100 truncate leading-none">{currentStaff.name}</p>
+                <p className="text-[10px] text-surface-400 truncate mt-0.5 uppercase font-medium">
+                  {currentStaff.role} • {isCashier ? 'Frontline' : 'Supervisor'}
+                </p>
               </div>
-              <button
-                type="button"
-                onClick={() => {
-                  if (window.confirm('Lock system to Cashier Mode? (Cost prices and financial reports will be restricted)')) {
-                    lockToCashier();
-                  }
-                }}
-                className="px-2 py-1 rounded-lg bg-surface-700 hover:bg-surface-600 text-surface-300 hover:text-white text-[10px] font-bold border border-surface-600 transition-colors cursor-pointer shrink-0"
-                title="Lock to Cashier Mode"
-              >
-                🔒 Lock
-              </button>
             </div>
-          ) : (
-            <div className="flex items-center justify-between p-2 rounded-xl bg-surface-800/80 border border-surface-700/60">
-              <div className="flex items-center gap-2 min-w-0">
-                <span className="w-6 h-6 rounded-md bg-sky-500/15 text-sky-300 border border-sky-500/30 flex items-center justify-center text-xs shrink-0">
-                  👤
-                </span>
-                <div className="min-w-0">
-                  <p className="text-xs font-bold text-surface-100 truncate leading-none">Cashier Mode</p>
-                  <p className="text-[10px] text-surface-400 truncate mt-0.5">Cost Restricted</p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  setPinError('');
-                  setPinInput('');
-                  setIsPinModalOpen(true);
-                }}
-                className="px-2 py-1 rounded-lg bg-primary-600 hover:bg-primary-500 text-white text-[10px] font-bold border border-primary-500 transition-colors cursor-pointer shrink-0 shadow-xs"
-                title="Unlock with Manager PIN"
-              >
-                🔑 Unlock
-              </button>
-            </div>
-          )}
+            <button
+              type="button"
+              onClick={() => setIsStaffLockOpen(true)}
+              className="px-2 py-1 rounded-lg bg-surface-800 hover:bg-surface-700 text-surface-300 hover:text-surface-100 text-[10px] font-semibold border border-surface-700 transition-colors cursor-pointer shrink-0"
+              title="Fast switch cashier or lock terminal"
+            >
+              Switch
+            </button>
+          </div>
 
           <SyncStatusBar compact />
           <div className="flex items-center justify-between text-[10px] text-surface-500 font-mono">
@@ -289,10 +265,13 @@ export function AppShell() {
                 }
                 window.location.reload();
               }}
-              className="text-primary-400 hover:text-primary-300 underline cursor-pointer font-sans text-[11px] font-semibold"
+              className="inline-flex items-center gap-1 text-primary-400 hover:text-primary-300 underline cursor-pointer font-sans text-[11px] font-semibold"
               title="Reload the latest version of the application"
             >
-              🔄 Check for Updates
+              <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+              </svg>
+              Check for Updates
             </button>
           </div>
         </div>
@@ -302,7 +281,7 @@ export function AppShell() {
       <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
         {/* Dynamic Mobile Header (only shown on mobile when NOT on POS page) */}
         {location.pathname !== '/pos' && (
-          <header className="flex items-center justify-between px-3 py-2 bg-surface-900 border-b border-surface-700/60 lg:hidden flex-shrink-0 shadow-xs">
+          <header className="flex items-center justify-between px-3 py-2 bg-surface-900 border-b border-surface-800/60 lg:hidden flex-shrink-0 shadow-xs">
             <div className="flex items-center gap-2.5 min-w-0 flex-1">
               <button
                 type="button"
@@ -317,67 +296,48 @@ export function AppShell() {
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 12h16M4 18h16" />
                 </svg>
               </button>
-              <div className="min-w-0 flex-1 flex items-center gap-1.5">
-                <span className="text-sm shrink-0">{currentItem.icon}</span>
-                <span className="text-sm font-extrabold text-surface-100 truncate tracking-tight">{currentItem.label}</span>
+              <div className="min-w-0 flex-1 flex items-center gap-2">
+                <NavIcon name={currentItem.icon} className="w-4 h-4 text-primary-400 shrink-0" />
+                <span className="text-sm font-bold text-surface-100 truncate tracking-tight">{currentItem.label}</span>
               </div>
             </div>
 
-            {/* Mobile Role Switcher Pill */}
-            <button
-              type="button"
-              onClick={() => {
-                if (isOwner) {
-                  if (window.confirm('Lock system to Cashier Mode?')) lockToCashier();
-                } else {
-                  setPinError('');
-                  setPinInput('');
-                  setIsPinModalOpen(true);
-                }
-              }}
-              className="px-2 py-1 rounded-lg text-[10px] font-bold border transition-all cursor-pointer shrink-0 bg-surface-800 text-surface-200 border-surface-700 hover:bg-surface-750"
-            >
-              {isOwner ? '👑 Admin' : '👤 Cashier'}
-            </button>
+            {/* Mobile Header Right: Sync Status & Role Switcher */}
+            <div className="flex items-center gap-1.5 shrink-0">
+              <SyncStatusBar compact />
+              <button
+                type="button"
+                onClick={() => {
+                  if (isOwner) {
+                    if (window.confirm('Lock system to Cashier Mode?')) lockToCashier();
+                  } else {
+                    setPinError('');
+                    setPinInput('');
+                    setIsPinModalOpen(true);
+                  }
+                }}
+                className="px-2 py-1 rounded-lg text-[10px] font-bold border transition-all cursor-pointer shrink-0 bg-surface-800 text-surface-200 border-surface-800/60 hover:bg-surface-700"
+              >
+                {isOwner ? 'Admin' : 'Cashier'}
+              </button>
+            </div>
           </header>
         )}
 
         {/* Page content */}
         <main className={`flex-1 min-h-0 overflow-y-auto overflow-x-hidden flex flex-col ${location.pathname === '/pos' ? 'p-0' : 'p-2 sm:p-3 lg:p-4'}`}>
-          {!isOwner && currentItem.ownerOnly ? (
-            <div className="flex-1 flex flex-col items-center justify-center p-6 text-center animate-fade-in my-auto">
-              <div className="w-16 h-16 rounded-2xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-center text-3xl mb-4 shadow-lg shadow-amber-500/10">
-                🔒
-              </div>
-              <h2 className="text-lg font-black text-surface-100">Restricted Access (Cashier Mode)</h2>
-              <p className="text-xs text-surface-400 max-w-sm mt-1.5 mb-5">
-                The page <strong>{currentItem.label}</strong> is restricted to Administrators to safeguard store margins and financial reports.
-              </p>
-              <button
-                type="button"
-                onClick={() => {
-                  setPinError('');
-                  setPinInput('');
-                  setIsPinModalOpen(true);
-                }}
-                className="px-5 py-2.5 rounded-xl bg-primary-600 hover:bg-primary-500 text-white text-xs sm:text-sm font-bold shadow-md transition-all cursor-pointer flex items-center gap-2 active:scale-95"
-              >
-                <span>🔑</span>
-                <span>Enter Manager PIN</span>
-              </button>
-            </div>
-          ) : (
-            <Outlet />
-          )}
+          <Outlet />
         </main>
       </div>
 
       {/* 4-Digit Owner / Manager PIN Unlock Modal */}
       {isPinModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-4 animate-fade-in">
-          <div className="bg-surface-900 border border-surface-700 rounded-2xl max-w-xs w-full p-5 shadow-2xl space-y-4 animate-scale-up text-center">
-            <div className="w-12 h-12 rounded-2xl bg-amber-500/20 text-amber-300 border border-amber-500/40 flex items-center justify-center text-2xl mx-auto shadow-md">
-              👑
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 animate-fade-in">
+          <div className="bg-surface-900 border border-surface-800/80 rounded-2xl max-w-xs w-full p-5 shadow-2xl space-y-4 animate-scale-up text-center">
+            <div className="w-12 h-12 rounded-2xl bg-primary-500/10 text-primary-400 border border-primary-500/20 flex items-center justify-center mx-auto shadow-sm">
+              <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
+              </svg>
             </div>
             <div>
               <h3 className="text-base font-black text-surface-100">Unlock Administrator Access</h3>
@@ -395,25 +355,25 @@ export function AppShell() {
                 value={pinInput}
                 onChange={e => setPinInput(e.target.value)}
                 placeholder="● ● ● ●"
-                className="w-full py-2.5 px-3 rounded-xl bg-surface-950 border border-surface-700 text-surface-100 font-mono text-center text-2xl tracking-[0.4em] focus:border-amber-400 focus:outline-none"
+                className="w-full py-2.5 px-3 rounded-xl bg-surface-950 border border-surface-800 text-surface-100 font-mono text-center text-2xl tracking-[0.4em] focus:border-amber-400 focus:outline-none"
               />
 
               {pinError && (
-                <p className="text-xs text-rose-400 font-bold">⚠️ {pinError}</p>
+                <p className="text-xs text-rose-400 font-medium">{pinError}</p>
               )}
 
               {/* Quick Numpad for Touchscreens */}
               <div className="grid grid-cols-3 gap-1.5 pt-1">
-                {['1', '2', '3', '4', '5', '6', '7', '8', '9', 'C', '0', '⌫'].map(k => (
+                {['1', '2', '3', '4', '5', '6', '7', '8', '9', 'C', '0', 'backspace'].map(k => (
                   <button
                     key={k}
                     type="button"
                     onClick={() => {
                       if (k === 'C') setPinInput('');
-                      else if (k === '⌫') setPinInput(p => p.slice(0, -1));
+                      else if (k === 'backspace') setPinInput(p => p.slice(0, -1));
                       else setPinInput(p => (p.length < 8 ? p + k : p));
                     }}
-                    className="h-10 rounded-xl bg-surface-800 hover:bg-surface-700 text-surface-200 font-bold text-sm transition-colors cursor-pointer active:scale-95 border border-surface-700/60"
+                    className="h-10 rounded-xl bg-surface-850 hover:bg-surface-800 text-surface-200 font-bold text-sm transition-colors cursor-pointer active:scale-95 border border-surface-800/50"
                   >
                     {k}
                   </button>
@@ -428,7 +388,7 @@ export function AppShell() {
                     setPinInput('');
                     setPinError('');
                   }}
-                  className="flex-1 py-2 rounded-xl bg-surface-800 hover:bg-surface-700 text-surface-300 text-xs font-bold cursor-pointer border border-surface-700 transition-colors"
+                  className="flex-1 py-2 rounded-xl bg-surface-800 hover:bg-surface-750 text-surface-300 text-xs font-bold cursor-pointer border border-surface-800/60 transition-colors"
                 >
                   Cancel
                 </button>
@@ -444,6 +404,8 @@ export function AppShell() {
           </div>
         </div>
       )}
-    </div>
+    
+      <StaffLockModal isOpen={isStaffLockOpen} onClose={() => setIsStaffLockOpen(false)} canDismiss={true} />
+</div>
   );
 }

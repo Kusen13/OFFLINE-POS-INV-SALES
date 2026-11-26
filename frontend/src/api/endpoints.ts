@@ -226,6 +226,7 @@ export async function fetchExpenses(params?: {
 
 export async function createExpense(data: {
   category: string;
+  business_type?: string;
   description: string;
   amount: number;
   expense_date: string;
@@ -235,6 +236,7 @@ export async function createExpense(data: {
 
 export async function updateExpense(id: number, data: Partial<{
   category: string;
+  business_type?: string;
   description: string;
   amount: number;
   expense_date: string;

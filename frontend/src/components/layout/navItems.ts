@@ -1,3 +1,5 @@
+import type { StaffRole } from '../../types/staff';
+
 export interface NavItem {
   path: string;
   label: string;
@@ -5,42 +7,50 @@ export interface NavItem {
   desc?: string;
   group?: 'SALES' | 'OPERATIONS' | 'CATALOG' | 'FINANCE' | 'SYSTEM';
   hideFromSidebar?: boolean;
-  ownerOnly?: boolean;
+  minRole: StaffRole;
+  ownerOnly?: boolean; // Kept for backwards compatibility
 }
 
+export const ROLE_HIERARCHY: Record<StaffRole, number> = {
+  cashier: 1,
+  manager: 2,
+  owner: 3,
+};
+
 export const NAV_ITEMS: NavItem[] = [
-  // ── 1. Sales & POS ──────────────────────────────────────────
-  { path: '/pos',       label: 'Point of Sale',          icon: '🛒', desc: 'Punch orders & cash checkout', group: 'SALES' },
-  { path: '/customers', label: 'Credit & Receivables',   icon: '👥', desc: 'Suki accounts & debt collection', group: 'SALES' },
-  { path: '/sales',     label: 'Sales History',          icon: '🧾', desc: 'Transaction records & receipts', group: 'SALES' },
+  // ── 1. POS & Sales (Cashier Accessible) ───────────────────────
+  { path: '/pos',       label: 'POS Register',                     icon: 'pos', desc: 'Punch orders, cash float & checkout', minRole: 'cashier', group: 'SALES' },
+  { path: '/customers', label: 'Customer Accounts & Credit',       icon: 'customers', desc: 'Customer ledgers & debt collection', minRole: 'cashier', group: 'SALES' },
+  { path: '/sales',     label: 'Transaction History',              icon: 'sales', desc: 'Receipt records, voids & refunds', minRole: 'cashier', group: 'SALES' },
 
-  // ── 2. Daily Operations ──────────────────────────────────────
-  { path: '/closing',   label: 'Daily Closing',          icon: '⚖️', desc: 'Cash count & shift balancing', group: 'OPERATIONS' },
-  { path: '/reorder',   label: 'Re-order Sheet',         icon: '📋', desc: 'Daily stock replenishment', group: 'OPERATIONS', ownerOnly: true },
+  // ── 2. Register Shifts & Operations (Manager & Owner) ────────
+  { path: '/closing',   label: 'Shift & Day Closing (Z-Reading)',  icon: 'closing', desc: 'Shift audits, cash count & Z-Reading', minRole: 'manager', group: 'OPERATIONS' },
+  { path: '/reorder',   label: 'Purchase Orders & Restock',        icon: 'reorder', desc: 'Supplier orders & replenishment', minRole: 'manager', group: 'OPERATIONS' },
 
-  // ── 3. Catalog & Inventory ───────────────────────────────────
-  { path: '/products',  label: 'Products & Pricing',     icon: '🏷️', desc: 'Product catalog & margins', group: 'CATALOG', ownerOnly: true },
-  { path: '/inventory', label: 'Inventory & Stock',      icon: '📦', desc: 'Stock levels & adjustments', group: 'CATALOG', ownerOnly: true },
-  { path: '/suppliers', label: 'Suppliers',              icon: '🚚', desc: 'Vendors & suppliers directory', group: 'CATALOG', ownerOnly: true },
-  { path: '/prices',    label: 'Price Update',           icon: '💲', desc: 'Bulk price editor', group: 'CATALOG', hideFromSidebar: true, ownerOnly: true },
-  { path: '/categories',label: 'Categories',             icon: '🗂️', desc: 'Menu grouping & sorting', group: 'CATALOG', hideFromSidebar: true, ownerOnly: true },
+  // ── 3. Catalog & Inventory (Manager & Owner) ──────────────────
+  { path: '/products',  label: 'Product Catalog',                  icon: 'products', desc: 'Products, variants & pricing', minRole: 'manager', group: 'CATALOG' },
+  { path: '/inventory', label: 'Inventory & Stock Take',           icon: 'inventory', desc: 'Stock take, spoilage & movements', minRole: 'manager', group: 'CATALOG' },
+  { path: '/suppliers', label: 'Suppliers Directory',              icon: 'suppliers', desc: 'Vendors directory & contacts', minRole: 'manager', group: 'CATALOG' },
+  { path: '/prices',    label: 'Price Updates',                    icon: 'prices', desc: 'Bulk price editor', minRole: 'manager', group: 'CATALOG', hideFromSidebar: true },
+  { path: '/categories',label: 'Categories',                       icon: 'categories', desc: 'Menu grouping & sorting', minRole: 'manager', group: 'CATALOG', hideFromSidebar: true },
 
-  // ── 4. Finance & Reports ─────────────────────────────────────
-  { path: '/dashboard', label: 'Dashboard',              icon: '📊', desc: 'Overview, analytics & charts', group: 'FINANCE', ownerOnly: true },
-  { path: '/reports',   label: 'Financial Reports',      icon: '📈', desc: 'Income statement & profit', group: 'FINANCE', ownerOnly: true },
-  { path: '/expenses',  label: 'Expenses',               icon: '💸', desc: 'Store opex & petty cash logs', group: 'FINANCE', ownerOnly: true },
-  { path: '/bills',     label: 'Bills & Allocation',     icon: '🎯', desc: 'Operating bills & capital fund', group: 'FINANCE', ownerOnly: true },
+  // ── 4. Finance & BackOffice Analytics ─────────────────────────
+  // Cash Out / Store Expenses logged by Manager
+  { path: '/expenses',  label: 'Cash Out & Store Expenses',        icon: 'expenses', desc: 'Petty cash & operational expense logs', minRole: 'manager', group: 'FINANCE' },
+  // Executive Dashboard, Financial P&L, Bills are strictly Owner-Only
+  { path: '/dashboard', label: 'BackOffice Dashboard',             icon: 'dashboard', desc: 'Executive KPIs, analytics & charts', minRole: 'owner', group: 'FINANCE', ownerOnly: true },
+  { path: '/reports',   label: 'BackOffice Reports & P&L',         icon: 'reports', desc: 'Income statement, margins & net profit', minRole: 'owner', group: 'FINANCE', ownerOnly: true },
+  { path: '/bills',     label: 'Capital & Bills Allocation',       icon: 'bills', desc: 'Operating bills & capital fund', minRole: 'owner', group: 'FINANCE', ownerOnly: true },
 
-  // ── 5. System ────────────────────────────────────────────────
-  { path: '/sync',      label: 'Sync Center',            icon: '🔄', desc: 'Offline queue & server status', group: 'SYSTEM' },
-  { path: '/settings',  label: 'Settings',               icon: '⚙️', desc: 'Store information & preferences', group: 'SYSTEM', ownerOnly: true },
+  // ── 5. System (Sync is for all; Settings is strictly Owner-Only) ──
+  { path: '/sync',      label: 'Sync Center',                      icon: 'sync', desc: 'Offline queue & server heartbeat', minRole: 'cashier', group: 'SYSTEM' },
+  { path: '/settings',  label: 'BackOffice Settings',              icon: 'settings', desc: 'Store profile, hardware & system security', minRole: 'owner', group: 'SYSTEM', ownerOnly: true },
 ];
 
 export const NAV_GROUPS = [
-  { key: 'SALES' as const,      label: 'Sales & POS',          icon: '🛍️' },
-  { key: 'OPERATIONS' as const, label: 'Daily Operations',     icon: '🏬' },
-  { key: 'CATALOG' as const,    label: 'Catalog & Inventory',  icon: '🗃️' },
-  { key: 'FINANCE' as const,    label: 'Finance & Reports',    icon: '💰' },
-  { key: 'SYSTEM' as const,     label: 'System & Settings',    icon: '🖥️' },
+  { key: 'SALES' as const,      label: 'POS & Sales',             icon: 'sales' },
+  { key: 'OPERATIONS' as const, label: 'Shifts & Operations',     icon: 'operations' },
+  { key: 'CATALOG' as const,    label: 'Catalog & Inventory',     icon: 'catalog' },
+  { key: 'FINANCE' as const,    label: 'Finance & Analytics',     icon: 'finance' },
+  { key: 'SYSTEM' as const,     label: 'System & Hardware',       icon: 'system' },
 ];
-

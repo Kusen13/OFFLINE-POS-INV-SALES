@@ -240,7 +240,7 @@ body {
   padding: 0.625rem 0.875rem;
   border-radius: 0.75rem;
   background-color: var(--color-surface-900);
-  border: 1px solid var(--color-surface-700);
+  border: 1px solid rgba(255, 255, 255, 0.08);
   color: var(--color-surface-100);
   font-size: 0.875rem;
   transition: border-color 0.15s, box-shadow 0.15s;
@@ -253,7 +253,7 @@ body {
 .form-input:focus {
   outline: none;
   border-color: var(--color-primary-500);
-  box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.2);
+  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.2);
 }
 
 .form-input:disabled {
@@ -409,4 +409,26 @@ textarea.form-input {
     -webkit-print-color-adjust: exact !important;
     print-color-adjust: exact !important;
   }
+}
+
+/* ============================================================
+   UI/UX Best Practices: Number Inputs & Decimal Precision
+   ============================================================ */
+/* Hide Chrome, Safari, Edge, Opera number spinners to prevent clipping and wasted space */
+input[type="number"]::-webkit-outer-spin-button,
+input[type="number"]::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+/* Firefox */
+input[type="number"] {
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
+
+/* Ensure numerical inputs use tabular numbers for uniform digit widths */
+input[type="number"],
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
 }

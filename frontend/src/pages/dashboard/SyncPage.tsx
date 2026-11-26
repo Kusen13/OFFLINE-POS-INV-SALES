@@ -1,3 +1,4 @@
+import { ProductImage } from '../../components/common/ProductImage';
 /**
  * Sync Page - Enhanced Sync Center & Product Sales Breakdown
  * Standardized Marites POS Clean Layout: 2 Slim Toolbars + Edge-to-Edge Pure Table
@@ -9,6 +10,10 @@ import { useSyncStore } from '../../features/sync/syncStore';
 import { useOnlineStatus } from '../../hooks/useOnlineStatus';
 import { getAllSales, resetFailedSales, deleteSale, deleteMultipleSales, clearFailedSales } from '../../db/salesRepository';
 import { getPendingMutations, deleteMutation, clearFailedMutations, clearAllMutations, type PendingMutation } from '../../db/mutationRepository';
+import { getAllProducts, getAllCategories } from '../../db/productRepository';
+import type { Product, Category } from '../../types/product';
+import { BusinessFilterRibbon } from '../../components/common/BusinessFilterRibbon';
+import { getAllBusinessDepartments } from '../../utils/businessStorage';
 import { formatCurrency } from '../../utils/currency';
 import { formatDateTime, getRelativeTime, getLocalDateStr } from '../../utils/date';
 import type { PendingSale } from '../../types/sale';
@@ -25,24 +30,6 @@ interface ProductSummary {
   failed_qty: number;
 }
 
-function getItemIcon(name?: string): string {
-  const n = (name || '').toLowerCase();
-  if (n.includes('bigas') || n.includes('rice') || n.includes('palay')) return '🌾';
-  if (n.includes('itlog') || n.includes('egg')) return '🥚';
-  if (n.includes('tinapay') || n.includes('bread') || n.includes('pandesal')) return '🍞';
-  if (n.includes('lata') || n.includes('can') || n.includes('sardines') || n.includes('tuna')) return '🥫';
-  if (n.includes('noodle') || n.includes('pancit') || n.includes('mami')) return '🍜';
-  if (n.includes('sabon') || n.includes('soap') || n.includes('shampoo')) return '🧼';
-  if (n.includes('mantika') || n.includes('oil')) return '🫗';
-  if (n.includes('isaw') || n.includes('bbq') || n.includes('barbecue') || n.includes('pork')) return '🍢';
-  if (n.includes('dugo') || n.includes('betamax') || n.includes('tenga')) return '🍢';
-  if (n.includes('hotdog')) return '🌭';
-  if (n.includes('manok') || n.includes('chicken') || n.includes('leeg')) return '🍗';
-  if (n.includes('fish') || n.includes('isda') || n.includes('bangus') || n.includes('tilapia')) return '🐟';
-  if (n.includes('coke') || n.includes('softdrink') || n.includes('juice') || n.includes('drink')) return '🥤';
-  if (n.includes('suka') || n.includes('sauce') || n.includes('seasoning')) return '🍶';
-  return '📦';
-}
 
 export function SyncPage() {
   const isOnline = useOnlineStatus();
@@ -59,8 +46,18 @@ export function SyncPage() {
 
   const [sales, setSales] = useState<PendingSale[]>([]);
   const [mutations, setMutations] = useState<PendingMutation[]>([]);
+  const [selectedBusiness, setSelectedBusiness] = useState<string>('all');
+  const [rawProducts, setRawProducts] = useState<Product[]>([]);
+  const [rawCategories, setRawCategories] = useState<Category[]>([]);
+  const [, setDepartments] = useState(() => getAllBusinessDepartments());
   const [loading, setLoading] = useState(true);
   const [actionMsg, setActionMsg] = useState('');
+
+  useEffect(() => {
+    const handleDeptChange = () => setDepartments(getAllBusinessDepartments());
+    window.addEventListener('pos_departments_updated', handleDeptChange);
+    return () => window.removeEventListener('pos_departments_updated', handleDeptChange);
+  }, []);
 
   // Tabs & Filters
   const [activeTab, setActiveTab] = useState<'products' | 'sales' | 'mutations'>('sales');
@@ -87,12 +84,16 @@ export function SyncPage() {
   async function loadData() {
     setLoading(true);
     try {
-      const [allSales, allMutations] = await Promise.all([
+      const [allSales, allMutations, prods, cats] = await Promise.all([
         getAllSales(),
         getPendingMutations(),
+        getAllProducts().catch(() => []),
+        getAllCategories().catch(() => []),
       ]);
       setSales(allSales);
       setMutations(allMutations);
+      setRawProducts(prods);
+      setRawCategories(cats);
     } finally {
       setLoading(false);
     }
@@ -112,7 +113,7 @@ export function SyncPage() {
   }
 
   async function handleClearFailed() {
-    if (!confirm('Sigurado ka bang nais mong burahin ang lahat ng failed transactions?')) return;
+    if (!confirm('Are you sure you want to clear all failed transactions?')) return;
     const [salesDeleted, mutsDeleted] = await Promise.all([
       clearFailedSales(),
       clearFailedMutations(),
@@ -126,8 +127,8 @@ export function SyncPage() {
   async function handleDeleteSale(uuid: string, receiptNumber: string, status?: string) {
     const isSynced = status === 'SYNCED';
     const confirmMsg = isSynced
-      ? `Burahin ang transaksyon #${receiptNumber}?\n\nPaalala: Naka-sync na ito sa server; mabubura lamang ito sa local storage ng device na ito.`
-      : `Burahin ang hindi pa nai-sync na transaksyon #${receiptNumber}?\n\nBabala: Hindi na ito maipapadala sa server database.`;
+      ? `Delete local record for receipt #${receiptNumber}?\n\nNotice: This transaction is already synced with the server; deleting will only remove it from this device's local storage.`
+      : `Delete unsynced transaction #${receiptNumber}?\n\nWarning: This transaction has not synced to the server yet and will be permanently lost.`;
     if (!confirm(confirmMsg)) return;
 
     await deleteSale(uuid);
@@ -146,32 +147,32 @@ export function SyncPage() {
   async function handleDeleteSelectedSales() {
     if (selectedSaleUuids.size === 0) return;
     const count = selectedSaleUuids.size;
-    if (!confirm(`Sigurado ka bang nais mong burahin ang ${count} napiling resibo?`)) return;
+    if (!confirm(`Are you sure you want to delete ${count} selected receipt(s)?`)) return;
 
     await deleteMultipleSales(Array.from(selectedSaleUuids));
     setSelectedSaleUuids(new Set());
     if (selectedReceipt && selectedSaleUuids.has(selectedReceipt.uuid)) {
       setSelectedReceipt(null);
     }
-    setActionMsg(`Matagumpay na nabura ang ${count} resibo`);
+    setActionMsg(`Successfully deleted ${count} receipt(s)`);
     await refreshCounts();
     await loadData();
     setTimeout(() => setActionMsg(''), 3000);
   }
 
   async function handleDeleteMutation(id: string) {
-    if (!confirm('Burahin ang offline mutation na ito?')) return;
+    if (!confirm('Delete this pending offline mutation?')) return;
     await deleteMutation(id);
-    setActionMsg('Nai-delete ang offline mutation');
+    setActionMsg('Deleted offline mutation');
     await refreshCounts();
     await loadData();
     setTimeout(() => setActionMsg(''), 3000);
   }
 
   async function handleClearAllMutations() {
-    if (!confirm(`Sigurado ka bang nais mong linisin ang lahat ng ${mutations.length} pending offline mutations?`)) return;
+    if (!confirm(`Are you sure you want to clear all ${mutations.length} pending offline mutations?`)) return;
     const count = await clearAllMutations();
-    setActionMsg(`Nalinis ang ${count} offline mutation(s)`);
+    setActionMsg(`Cleared ${count} offline mutation(s)`);
     await refreshCounts();
     await loadData();
     setTimeout(() => setActionMsg(''), 3000);
@@ -199,13 +200,64 @@ export function SyncPage() {
     });
   }
 
-  // Date-filtered sales
+  // Category & Product maps for quick lookup
+  const categoryMap = useMemo(() => {
+    const map = new Map<number, Category>();
+    rawCategories.forEach(c => map.set(c.id, c));
+    return map;
+  }, [rawCategories]);
+
+  const productMap = useMemo(() => {
+    const map = new Map<number, Product>();
+    rawProducts.forEach(p => map.set(p.id, p));
+    return map;
+  }, [rawProducts]);
+
+  const getProductBusiness = (productId: number, productName?: string): string => {
+    const p = productMap.get(productId);
+    if (p?.business_type) return p.business_type;
+    if (p?.category_id) {
+      const cat = categoryMap.get(p.category_id);
+      if (cat?.business_type) return cat.business_type;
+    }
+    const name = (productName || p?.name || '').toLowerCase();
+    if (name.includes('isaw') || name.includes('bbq') || name.includes('barbecue') || name.includes('dugo') || name.includes('hotdog') || name.includes('tenga')) return 'barbeque';
+    if (name.includes('bigas') || name.includes('rice') || name.includes('sinandomeng') || name.includes('dinorado') || name.includes('jasmine')) return 'rice';
+    if (name.includes('gulay') || name.includes('talong') || name.includes('kamatis') || name.includes('sibuyas') || name.includes('bawang') || name.includes('sitaw')) return 'vegetables';
+    return 'groceries';
+  };
+
+  // Business badge counts based on sales
+  const businessCounts = useMemo(() => {
+    const counts: Record<string, number> = { all: sales.length };
+    sales.forEach(sale => {
+      const bizSet = new Set<string>();
+      (sale.items || []).forEach(it => {
+        bizSet.add(getProductBusiness(it.product_id, it.product_name));
+      });
+      bizSet.forEach(b => {
+        counts[b] = (counts[b] || 0) + 1;
+      });
+    });
+    return counts;
+  }, [sales, productMap, categoryMap]);
+
+  // Business-filtered sales
+  const businessFilteredSales = useMemo(() => {
+    if (selectedBusiness === 'all') return sales;
+    return sales.filter(sale => {
+      if (!sale.items || sale.items.length === 0) return true;
+      return sale.items.some(it => getProductBusiness(it.product_id, it.product_name) === selectedBusiness);
+    });
+  }, [sales, selectedBusiness, productMap, categoryMap]);
+
+  // Date-filtered sales (scoped to selected business)
   const dateFilteredSales = useMemo(() => {
-    return sales.filter(s => {
+    return businessFilteredSales.filter(s => {
       if (!customDate) return true;
       return getLocalDateStr(s.sold_at) === customDate;
     });
-  }, [sales, customDate]);
+  }, [businessFilteredSales, customDate]);
 
   // Status-filtered sales
   const filteredSales = useMemo(() => {
@@ -231,6 +283,11 @@ export function SyncPage() {
       if (!sale.items || !Array.isArray(sale.items)) continue;
 
       for (const it of sale.items) {
+        if (selectedBusiness !== 'all') {
+          const itBiz = getProductBusiness(it.product_id, it.product_name);
+          if (itBiz !== selectedBusiness) continue;
+        }
+
         const key = `${it.product_id}_${it.product_name.toLowerCase().trim()}`;
         let entry = map.get(key);
         if (!entry) {
@@ -292,12 +349,22 @@ export function SyncPage() {
     return sales.filter(s => s.sync_status === 'PENDING').reduce((sum, s) => sum + (Number(s.total_amount) || 0), 0);
   }, [sales]);
 
+  // Scoped mutations by selected business
+  const filteredMutations = useMemo(() => {
+    if (selectedBusiness === 'all') return mutations;
+    return mutations.filter(m => {
+      const mBiz = (m.payload as any)?.business_type || (m as any)?.business_type;
+      if (!mBiz || mBiz === 'all') return true;
+      return mBiz === selectedBusiness;
+    });
+  }, [mutations, selectedBusiness]);
+
   return (
     <div className="h-full flex flex-col overflow-hidden bg-surface-950 text-surface-100 font-sans">
       {/* ── TOOLBAR 1: Page Title, Status Chips, Primary Sync Actions ── */}
       <header className="h-12 border-b border-surface-800 bg-surface-900/80 px-3 sm:px-4 flex items-center justify-between gap-2 shrink-0">
         <div className="flex items-center gap-2 min-w-0">
-          <span className="text-base shrink-0">🔄</span>
+          <svg className="w-4 h-4 text-primary-400 animate-spin" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" /></svg>
           <h1 className="text-xs sm:text-sm font-bold tracking-tight text-surface-100 truncate">
             Sync Center
           </h1>
@@ -370,7 +437,7 @@ export function SyncPage() {
               </>
             ) : (
               <>
-                <span>🔄</span>
+                <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" /></svg>
                 <span>Sync Now ({pendingCount})</span>
               </>
             )}
@@ -380,10 +447,10 @@ export function SyncPage() {
             href="/connect.html"
             target="_blank"
             rel="noopener noreferrer"
-            className="h-8 px-2.5 rounded-lg bg-surface-800 hover:bg-surface-700 text-sky-400 border border-surface-700 text-xs font-medium flex items-center gap-1 transition-colors"
-            title="Konekta ng Cellphone & QR Code"
+            className="h-8 px-2.5 rounded-lg bg-surface-800 hover:bg-surface-700 text-sky-400 border border-surface-800/80 text-xs font-medium flex items-center gap-1 transition-colors"
+            title="Connect Mobile Device & QR Code"
           >
-            <span>📱</span>
+            <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 18h.01M8 21h8a2 2 0 002-2V5a2 2 0 00-2-2H8a2 2 0 00-2 2v14a2 2 0 002 2z" /></svg>
             <span className="hidden sm:inline">Connect</span>
           </a>
         </div>
@@ -392,7 +459,7 @@ export function SyncPage() {
       {/* ── ALERTS / MESSAGES (Slim banner) ── */}
       {lastSyncError && (
         <div className="px-4 py-1.5 bg-rose-950/70 border-b border-rose-800/80 text-rose-300 text-xs flex items-center justify-between shrink-0">
-          <span className="truncate">⚠️ {lastSyncError}</span>
+          <span className="truncate">{lastSyncError}</span>
           <button
             type="button"
             onClick={() => useSyncStore.setState({ lastError: null })}
@@ -409,6 +476,15 @@ export function SyncPage() {
         </div>
       )}
 
+      {/* Business Department Filter Ribbon */}
+      <div className="px-3 sm:px-4 py-1.5 border-b border-surface-800 bg-surface-900/60 shrink-0">
+        <BusinessFilterRibbon
+          selectedBusiness={selectedBusiness}
+          onSelectBusiness={setSelectedBusiness}
+          counts={businessCounts}
+        />
+      </div>
+
       {/* ── TOOLBAR 2: View Tabs + Contextual Filters & Controls ── */}
       <div className="h-11 border-b border-surface-800/80 bg-surface-900/50 px-3 sm:px-4 flex items-center justify-between gap-2 shrink-0 overflow-x-auto no-scrollbar">
         {/* Left: Tab Switcher */}
@@ -422,8 +498,8 @@ export function SyncPage() {
                 : 'text-surface-400 hover:text-surface-200'
             }`}
           >
-            <span>🧾</span>
-            <span>Resibo Logs</span>
+            <svg className="w-3.5 h-3.5 text-primary-400" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" /></svg>
+            <span>Receipt Logs</span>
             <span className="text-[10px] opacity-75 font-mono">({filteredSales.length})</span>
           </button>
 
@@ -436,9 +512,9 @@ export function SyncPage() {
                 : 'text-surface-400 hover:text-surface-200'
             }`}
           >
-            <span>📦</span>
+            <svg className="w-3.5 h-3.5 text-primary-400" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4" /></svg>
             <span>Product Sales</span>
-            <span className="text-[10px] opacity-75 font-mono">({productBreakdown.length})</span>
+            <span className="text-[10px] opacity-75 font-mono">({filteredProductBreakdown.length})</span>
           </button>
 
           <button
@@ -450,9 +526,9 @@ export function SyncPage() {
                 : 'text-surface-400 hover:text-surface-200'
             }`}
           >
-            <span>⚡</span>
+            <svg className="w-3.5 h-3.5 text-amber-400" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 10V3L4 14h7v7l9-11h-7z" /></svg>
             <span>Offline Changes</span>
-            <span className="text-[10px] opacity-75 font-mono">({mutations.length})</span>
+            <span className="text-[10px] opacity-75 font-mono">({filteredMutations.length})</span>
           </button>
         </div>
 
@@ -466,7 +542,7 @@ export function SyncPage() {
                   onClick={handleDeleteSelectedSales}
                   className="h-7 px-2.5 rounded-lg bg-rose-500/20 text-rose-300 border border-rose-500/40 text-xs font-semibold hover:bg-rose-500/30 transition-colors flex items-center gap-1 cursor-pointer shrink-0"
                 >
-                  <span>🗑️</span>
+                  <svg className="w-3.5 h-3.5 text-rose-400" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg>
                   <span>Delete ({selectedSaleUuids.size})</span>
                 </button>
               )}
@@ -475,32 +551,32 @@ export function SyncPage() {
               <select
                 value={statusFilter}
                 onChange={e => setStatusFilter(e.target.value as any)}
-                className="h-7 rounded-lg bg-surface-800 border border-surface-700 px-2 text-xs text-surface-200 focus:outline-none focus:border-primary-500 cursor-pointer"
+                className="h-7 rounded-lg bg-surface-800 border border-surface-800/70 px-2 text-xs text-surface-200 focus:outline-none focus:border-primary-500 cursor-pointer"
               >
                 <option value="ALL">All Status</option>
-                <option value="PENDING">🟡 Pending Only</option>
-                <option value="SYNCED">🟢 Synced Only</option>
-                <option value="FAILED">🔴 Failed Only</option>
+                <option value="PENDING">Pending Only</option>
+                <option value="SYNCED">Synced Only</option>
+                <option value="FAILED">Failed Only</option>
               </select>
 
               {/* Date Picker Filter */}
-              <div className="flex items-center gap-1.5 bg-surface-800 border border-surface-700 h-7 px-2 rounded-lg text-xs">
-                <span className="text-surface-400">📅</span>
+              <div className="flex items-center gap-1.5 bg-surface-800 border border-surface-800/70 h-7 px-2 rounded-lg text-xs">
+                <svg className="w-3.5 h-3.5 text-surface-400" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" /></svg>
                 <input
                   type="date"
                   value={customDate}
                   onChange={e => setCustomDate(e.target.value)}
                   className="bg-transparent text-xs text-surface-200 focus:outline-none cursor-pointer"
-                  title="Pumili ng petsa para i-filter"
+                  title="Select date to filter"
                 />
                 {customDate && (
                   <button
                     type="button"
                     onClick={() => setCustomDate('')}
                     className="text-surface-400 hover:text-rose-400 text-xs ml-1 cursor-pointer transition-colors"
-                    title="I-clear ang petsa"
+                    title="Clear date filter"
                   >
-                    ✕
+                    <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" /></svg>
                   </button>
                 )}
               </div>
@@ -510,9 +586,9 @@ export function SyncPage() {
           {activeTab === 'products' && (
             <>
               <div className="hidden md:flex items-center gap-2 text-xs font-mono mr-2">
-                <span className="text-surface-400">Dami: <strong className="text-primary-400">{totalItemsSold}</strong></span>
+                <span className="text-surface-400">Qty: <strong className="text-primary-400">{totalItemsSold}</strong></span>
                 <span className="text-surface-600">•</span>
-                <span className="text-surface-400">Benta: <strong className="text-emerald-400">{formatCurrency(totalProductRevenue)}</strong></span>
+                <span className="text-surface-400">Revenue: <strong className="text-emerald-400">{formatCurrency(totalProductRevenue)}</strong></span>
               </div>
 
               <div className="relative">
@@ -520,19 +596,19 @@ export function SyncPage() {
                   type="text"
                   value={productSearch}
                   onChange={e => setProductSearch(e.target.value)}
-                  placeholder="🔍 Hanapin ang produkto..."
-                  className="h-7 w-40 sm:w-52 rounded-lg bg-surface-800 border border-surface-700 px-2.5 text-xs text-surface-100 placeholder:text-surface-500 focus:outline-none focus:border-primary-500"
+                  placeholder="Search product..."
+                  className="h-7 w-40 sm:w-52 rounded-lg bg-surface-800 border border-surface-800/70 px-2.5 text-xs text-surface-100 placeholder:text-surface-500 focus:outline-none focus:border-primary-500"
                 />
               </div>
 
               <select
                 value={productSort}
                 onChange={e => setProductSort(e.target.value as any)}
-                className="h-7 rounded-lg bg-surface-800 border border-surface-700 px-2 text-xs text-surface-200 focus:outline-none focus:border-primary-500 cursor-pointer"
+                className="h-7 rounded-lg bg-surface-800 border border-surface-800/70 px-2 text-xs text-surface-200 focus:outline-none focus:border-primary-500 cursor-pointer"
               >
-                <option value="QTY_DESC">Pinakamaraming Nabili</option>
-                <option value="REV_DESC">Pinakamataas na Benta (₱)</option>
-                <option value="NAME_ASC">Pangalan (A-Z)</option>
+                <option value="QTY_DESC">Highest Quantity Sold</option>
+                <option value="REV_DESC">Highest Sales Revenue (₱)</option>
+                <option value="NAME_ASC">Name (A-Z)</option>
               </select>
             </>
           )}
@@ -542,10 +618,10 @@ export function SyncPage() {
               type="button"
               onClick={handleClearAllMutations}
               className="h-7 px-2.5 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 border border-rose-500/40 text-xs font-semibold flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap active:scale-95"
-              title="Linisin ang lahat ng pending mutations sa queue"
+              title="Clear all pending mutations in queue"
             >
-              <span>🧹</span>
-              <span>Linisin ang Lahat ({mutations.length})</span>
+              <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg>
+              <span>Clear All ({mutations.length})</span>
             </button>
           )}
         </div>
@@ -556,17 +632,17 @@ export function SyncPage() {
         {loading ? (
           <div className="h-64 flex flex-col items-center justify-center gap-2 text-surface-500 text-xs">
             <span className="w-5 h-5 border-2 border-primary-500 border-t-transparent rounded-full animate-spin" />
-            <span>Ikinakarga ang sync data...</span>
+            <span>Loading sync data...</span>
           </div>
         ) : activeTab === 'sales' ? (
           /* ═══════════════════════════════════════════════════════════════════════
-             TAB 1: RESIBO LOGS (Table View)
+             TAB 1: RECEIPT LOGS (Table View)
              ═══════════════════════════════════════════════════════════════════════ */
           filteredSales.length === 0 ? (
             <div className="h-64 flex flex-col items-center justify-center text-surface-500 text-xs">
-              <span className="text-3xl mb-1">🧾</span>
-              <p className="font-semibold text-surface-400">Walang resibo sa napiling filter</p>
-              <p className="text-[11px] text-surface-600">Mag-punch ng order sa POS para magkaroon ng logs.</p>
+              <div className="w-12 h-12 rounded-2xl bg-surface-800 border border-surface-700/60 flex items-center justify-center text-surface-400 mb-2 mx-auto"><svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" /></svg></div>
+              <p className="font-semibold text-surface-400">No receipts found for the selected filter</p>
+              <p className="text-[11px] text-surface-600">Ring up an order in POS to generate activity logs.</p>
             </div>
           ) : (
             <table className="w-full text-xs text-left border-collapse">
@@ -580,14 +656,14 @@ export function SyncPage() {
                         paginatedSales.every(s => selectedSaleUuids.has(s.uuid))
                       }
                       onChange={() => toggleSelectAll(paginatedSales.map(s => s.uuid))}
-                      className="rounded border-surface-700 text-primary-600 focus:ring-0 cursor-pointer"
+                      className="rounded border-surface-800/70 text-primary-600 focus:ring-0 cursor-pointer"
                     />
                   </th>
-                  <th className="py-2.5 px-3">Petsa at Oras</th>
-                  <th className="py-2.5 px-3">Resibo #</th>
-                  <th className="py-2.5 px-3">Mga Bilihin (Summary)</th>
-                  <th className="py-2.5 px-3 text-right">Kabuuang Halaga</th>
-                  <th className="py-2.5 px-3">Bayad</th>
+                  <th className="py-2.5 px-3">Date & Time</th>
+                  <th className="py-2.5 px-3">Receipt #</th>
+                  <th className="py-2.5 px-3">Items Summary</th>
+                  <th className="py-2.5 px-3 text-right">Total Amount</th>
+                  <th className="py-2.5 px-3">Payment</th>
                   <th className="py-2.5 px-3 text-center">Sync Status</th>
                   <th className="py-2.5 px-3 text-right">Aksyon</th>
                 </tr>
@@ -612,7 +688,7 @@ export function SyncPage() {
                           type="checkbox"
                           checked={isChecked}
                           onChange={() => toggleSelectSale(sale.uuid)}
-                          className="rounded border-surface-700 text-primary-600 focus:ring-0 cursor-pointer"
+                          className="rounded border-surface-800/70 text-primary-600 focus:ring-0 cursor-pointer"
                         />
                       </td>
                       <td className="py-2 px-3 text-surface-400 whitespace-nowrap">
@@ -646,7 +722,7 @@ export function SyncPage() {
                               : 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30'
                           }`}
                         >
-                          {isPending ? '🟡 PENDING' : isFailed ? '🔴 FAILED' : '🟢 SYNCED'}
+                          {isPending ? 'PENDING' : isFailed ? 'FAILED' : 'SYNCED'}
                         </span>
                       </td>
                       <td className="py-2 px-3 text-right whitespace-nowrap">
@@ -655,17 +731,17 @@ export function SyncPage() {
                             type="button"
                             onClick={() => setSelectedReceipt(sale)}
                             className="h-7 px-2 rounded bg-surface-800 hover:bg-surface-700 text-surface-300 hover:text-surface-100 text-[11px] transition-colors cursor-pointer"
-                            title="Tingnan ang Resibo"
+                            title="View Receipt"
                           >
-                            👁️
+                            <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" /><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" /></svg>
                           </button>
                           <button
                             type="button"
                             onClick={() => handleDeleteSale(sale.uuid, sale.receipt_number, sale.sync_status)}
                             className="h-7 px-2 rounded bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 text-[11px] transition-colors cursor-pointer"
-                            title="Burahin ang Resibo"
+                            title="Delete Receipt"
                           >
-                            🗑️
+                            <svg className="w-3.5 h-3.5 text-rose-400" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg>
                           </button>
                         </div>
                       </td>
@@ -681,28 +757,35 @@ export function SyncPage() {
              ═══════════════════════════════════════════════════════════════════════ */
           filteredProductBreakdown.length === 0 ? (
             <div className="h-64 flex flex-col items-center justify-center text-surface-500 text-xs">
-              <span className="text-3xl mb-1">📦</span>
-              <p className="font-semibold text-surface-400">Walang benta ng produkto sa napiling petsa</p>
+              <div className="w-12 h-12 rounded-2xl bg-surface-800 border border-surface-700/60 flex items-center justify-center text-surface-400 mb-2 mx-auto"><svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4" /></svg></div>
+              <p className="font-semibold text-surface-400">No product sales recorded for the selected date</p>
             </div>
           ) : (
             <table className="w-full text-xs text-left border-collapse">
               <thead className="sticky top-0 z-10 bg-surface-900 border-b border-surface-800 text-[11px] font-bold text-surface-400 uppercase tracking-wider">
                 <tr>
-                  <th className="py-2.5 px-3">Produkto</th>
+                  <th className="py-2.5 px-3">Product</th>
                   <th className="py-2.5 px-3 text-right">Presyo (PHP)</th>
-                  <th className="py-2.5 px-3 text-right">Dami ng Benta (Qty)</th>
-                  <th className="py-2.5 px-3 text-right">Kabuuang Benta</th>
-                  <th className="py-2.5 px-3 text-center">Resibo Count</th>
+                  <th className="py-2.5 px-3 text-right">Quantity Sold (Qty)</th>
+                  <th className="py-2.5 px-3 text-right">Total Revenue</th>
+                  <th className="py-2.5 px-3 text-center">Receipt Count</th>
                   <th className="py-2.5 px-3 text-center">Sync Breakdown</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-surface-800/60 font-medium text-surface-300">
-                {filteredProductBreakdown.map(prod => (
-                  <tr key={prod.product_id} className="hover:bg-surface-900/50 transition-colors">
-                    <td className="py-2.5 px-3 flex items-center gap-2">
-                      <span className="text-base">{getItemIcon(prod.product_name)}</span>
-                      <span className="font-bold text-surface-100">{prod.product_name}</span>
-                    </td>
+                {filteredProductBreakdown.map(prod => {
+                  const matchedProd = rawProducts.find(p => p.id === prod.product_id || p.name.toLowerCase() === prod.product_name.toLowerCase());
+                  return (
+                    <tr key={prod.product_id} className="hover:bg-surface-900/50 transition-colors">
+                      <td className="py-2.5 px-3 flex items-center gap-2">
+                        <ProductImage
+                          src={matchedProd?.image_path}
+                          alt={prod.product_name}
+                          category={matchedProd?.category_name}
+                          className="w-7 h-7 rounded-lg"
+                        />
+                        <span className="font-bold text-surface-100">{prod.product_name}</span>
+                      </td>
                     <td className="py-2.5 px-3 text-right font-mono text-surface-300">
                       {formatCurrency(prod.unit_price)}
                     </td>
@@ -728,7 +811,8 @@ export function SyncPage() {
                       </div>
                     </td>
                   </tr>
-                ))}
+                );
+              })}
               </tbody>
             </table>
           )
@@ -736,26 +820,26 @@ export function SyncPage() {
           /* ═══════════════════════════════════════════════════════════════════════
              TAB 3: OFFLINE CHANGES (Mutations Table)
              ═══════════════════════════════════════════════════════════════════════ */
-          mutations.length === 0 ? (
+          filteredMutations.length === 0 ? (
             <div className="h-64 flex flex-col items-center justify-center text-surface-500 text-xs">
-              <span className="text-3xl mb-1">⚡</span>
-              <p className="font-semibold text-surface-400">Walang naka-queue na offline master changes</p>
-              <p className="text-[11px] text-surface-600">Lahat ng bagong produkto, kategorya, at expenses ay naka-sync na.</p>
+              <div className="w-12 h-12 rounded-2xl bg-surface-800 border border-surface-700/60 flex items-center justify-center text-surface-400 mb-2 mx-auto"><svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M13 10V3L4 14h7v7l9-11h-7z" /></svg></div>
+              <p className="font-semibold text-surface-400">No pending offline master changes</p>
+              <p className="text-[11px] text-surface-600">All master products, categories, suppliers, and expenses are up-to-date.</p>
             </div>
           ) : (
             <table className="w-full text-xs text-left border-collapse">
               <thead className="sticky top-0 z-10 bg-surface-900 border-b border-surface-800 text-[11px] font-bold text-surface-400 uppercase tracking-wider">
                 <tr>
                   <th className="py-2.5 px-3">Entity</th>
-                  <th className="py-2.5 px-3">Aksyon</th>
-                  <th className="py-2.5 px-3">Detalye / Payload</th>
-                  <th className="py-2.5 px-3">Petsa Nilikha</th>
+                  <th className="py-2.5 px-3">Action</th>
+                  <th className="py-2.5 px-3">Details / Payload</th>
+                  <th className="py-2.5 px-3">Date Created</th>
                   <th className="py-2.5 px-3 text-center">Status</th>
-                  <th className="py-2.5 px-3 text-right">Aksyon</th>
+                  <th className="py-2.5 px-3 text-right">Action</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-surface-800/60 font-medium text-surface-300">
-                {mutations.map(m => (
+                {filteredMutations.map(m => (
                   <tr key={m.id} className="hover:bg-surface-900/50 transition-colors">
                     <td className="py-2.5 px-3 font-bold text-surface-100 uppercase text-[11px]">
                       {m.entity}
@@ -787,9 +871,9 @@ export function SyncPage() {
                         type="button"
                         onClick={() => handleDeleteMutation(m.id)}
                         className="h-7 px-2 rounded bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 text-[11px] transition-colors cursor-pointer"
-                        title="Burahin ang offline mutation"
+                        title="Delete offline mutation"
                       >
-                        🗑️ Burahin
+                        Delete
                       </button>
                     </td>
                   </tr>
@@ -800,13 +884,13 @@ export function SyncPage() {
         )}
       </main>
 
-      {/* ── FOOTER PAGINATION BAR (For Resibo tab) ── */}
+      {/* ── FOOTER PAGINATION BAR (For Receipts tab) ── */}
       {activeTab === 'sales' && filteredSales.length > 0 && (
         <footer className="h-10 border-t border-surface-800 bg-surface-900/80 px-3 sm:px-4 flex items-center justify-between text-xs text-surface-400 shrink-0">
           <div className="flex items-center gap-2">
             <span>
-              Ipinapakita: <strong className="text-surface-200">{paginatedSales.length}</strong> sa{' '}
-              <strong className="text-surface-200">{filteredSales.length}</strong> resibo
+              Showing: <strong className="text-surface-200">{paginatedSales.length}</strong> of{' '}
+              <strong className="text-surface-200">{filteredSales.length}</strong> receipts
             </span>
           </div>
 
@@ -817,7 +901,7 @@ export function SyncPage() {
               onClick={() => setPage(p => Math.max(1, p - 1))}
               className="h-7 px-2 rounded bg-surface-800 hover:bg-surface-700 text-surface-300 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
             >
-              ◀
+              <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" /></svg>
             </button>
             <span className="font-mono text-xs px-2 text-surface-300">
               {page} / {totalPages}
@@ -828,7 +912,7 @@ export function SyncPage() {
               onClick={() => setPage(p => Math.min(totalPages, p + 1))}
               className="h-7 px-2 rounded bg-surface-800 hover:bg-surface-700 text-surface-300 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
             >
-              ▶
+              <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" /></svg>
             </button>
           </div>
         </footer>
@@ -837,12 +921,12 @@ export function SyncPage() {
       {/* ── RECEIPT MODAL (Portal) ── */}
       {selectedReceipt && createPortal(
         <div className="fixed inset-0 z-50 flex items-center justify-center p-3 bg-black/70 backdrop-blur-xs animate-fade-in">
-          <div className="bg-surface-900 border border-surface-700/80 rounded-2xl max-w-sm w-full shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
+          <div className="bg-surface-900 border border-surface-800/40 rounded-2xl max-w-sm w-full shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
             {/* Header */}
-            <div className="p-3.5 bg-surface-800/80 border-b border-surface-700 flex items-center justify-between">
+            <div className="p-3.5 bg-surface-800/80 border-b border-surface-800/70 flex items-center justify-between">
               <div>
                 <h3 className="font-bold text-sm text-surface-100">
-                  Resibo #{selectedReceipt.receipt_number}
+                  Receipt #{selectedReceipt.receipt_number}
                 </h3>
                 <p className="text-[11px] text-surface-400">
                   {formatDateTime(selectedReceipt.sold_at)}
@@ -853,7 +937,7 @@ export function SyncPage() {
                 onClick={() => setSelectedReceipt(null)}
                 className="w-7 h-7 rounded-lg bg-surface-700 hover:bg-surface-600 text-surface-300 hover:text-surface-100 flex items-center justify-center text-sm font-bold cursor-pointer"
               >
-                ✕
+                    <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" /></svg>
               </button>
             </div>
 
@@ -878,7 +962,7 @@ export function SyncPage() {
               </div>
 
               {/* Totals */}
-              <div className="pt-2 border-t border-surface-700 space-y-1">
+              <div className="pt-2 border-t border-surface-800/70 space-y-1">
                 <div className="flex justify-between text-surface-400">
                   <span>Subtotal:</span>
                   <span>{formatCurrency(selectedReceipt.subtotal)}</span>
@@ -890,7 +974,7 @@ export function SyncPage() {
                   </div>
                 )}
                 <div className="flex justify-between text-sm font-bold text-emerald-400 pt-1 border-t border-surface-800">
-                  <span>Kabuuang Halaga:</span>
+                  <span>Total Amount:</span>
                   <span>{formatCurrency(selectedReceipt.total_amount)}</span>
                 </div>
               </div>
@@ -898,7 +982,7 @@ export function SyncPage() {
               {/* Payment Details */}
               <div className="pt-2 border-t border-surface-800 text-[11px] text-surface-400 space-y-0.5">
                 <div className="flex justify-between">
-                  <span>Paraan ng Bayad:</span>
+                  <span>Payment Method:</span>
                   <span className="font-semibold text-surface-200">{selectedReceipt.payment_method_name || 'Cash'}</span>
                 </div>
                 {selectedReceipt.cash_tendered !== null && selectedReceipt.cash_tendered !== undefined && (
@@ -909,7 +993,7 @@ export function SyncPage() {
                 )}
                 {selectedReceipt.change_amount !== null && selectedReceipt.change_amount !== undefined && (
                   <div className="flex justify-between">
-                    <span>Sukli:</span>
+                    <span>Change Due:</span>
                     <span className="font-mono text-emerald-400">{formatCurrency(selectedReceipt.change_amount)}</span>
                   </div>
                 )}
@@ -923,7 +1007,7 @@ export function SyncPage() {
                 onClick={() => handleDeleteSale(selectedReceipt.uuid, selectedReceipt.receipt_number, selectedReceipt.sync_status)}
                 className="h-8 px-3 rounded-lg bg-rose-500/20 text-rose-300 border border-rose-500/40 text-xs font-semibold hover:bg-rose-500/30 transition-colors cursor-pointer"
               >
-                Burahin
+                Delete Receipt
               </button>
               <button
                 type="button"

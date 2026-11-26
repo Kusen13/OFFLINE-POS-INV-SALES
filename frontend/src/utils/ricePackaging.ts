@@ -16,10 +16,10 @@ export interface RicePackagingOption {
 }
 
 export const RICE_PACKAGING_OPTIONS: RicePackagingOption[] = [
-  { key: 'all', label: 'Lahat ng Sukat', shortLabel: 'Lahat', icon: '🌾' },
-  { key: 'kilo', label: 'Per Kilo (Tingi)', shortLabel: 'Per Kilo', icon: '⚖️' },
-  { key: '5kg', label: '5kg Pack (Supot)', shortLabel: '5kg Pack', icon: '🛍️' },
-  { key: '25kg', label: '25kg Sako (Kaban)', shortLabel: '25kg Sako', icon: '📦' },
+  { key: 'all', label: 'All Packaging Sizes', shortLabel: 'All', icon: '' },
+  { key: 'kilo', label: 'Per Kilo (Retail / Weight)', shortLabel: 'Per Kilo', icon: '' },
+  { key: '5kg', label: '5kg Pack (Bagged)', shortLabel: '5kg Pack', icon: '' },
+  { key: '25kg', label: '25kg Sack (Kaban)', shortLabel: '25kg Sack', icon: '' },
 ];
 
 export function matchRicePackaging(

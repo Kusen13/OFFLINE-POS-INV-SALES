@@ -1,3 +1,4 @@
+import { BusinessFilterRibbon } from '../../components/common/BusinessFilterRibbon';
 /**
  * Categories Page - Category management with CRUD and Dynamic Business Line Scoping
  * 
@@ -205,10 +206,10 @@ export function CategoriesPage() {
 
   async function handleCleanupEmptyCategories() {
     if (emptyCategoriesInDept.length === 0) {
-      alert('Walang walang-lamang kategorya sa ' + activeDeptInfo?.label);
+      alert('No empty categories found in ' + activeDeptInfo?.label);
       return;
     }
-    if (!window.confirm(`Sigurado ka bang nais mong tanggalin ang ${emptyCategoriesInDept.length} kategorya na walang laman na produkto sa ${activeDeptInfo?.label}?`)) {
+    if (!window.confirm(`Are you sure you want to remove ${emptyCategoriesInDept.length} empty categories with no products in ${activeDeptInfo?.label}?`)) {
       return;
     }
     setCleaningUp(true);
@@ -221,11 +222,11 @@ export function CategoriesPage() {
         }
         await deleteLocalCategory(cat.id);
       }
-      setNoticeMsg(`Matagumpay na natanggal ang ${emptyCategoriesInDept.length} kategorya na walang produkto!`);
+      setNoticeMsg(`Successfully removed ${emptyCategoriesInDept.length} empty categories without products!`);
       await loadCategories();
       useSyncStore.getState().refreshCounts();
     } catch (err) {
-      alert('May naging problema sa pag-delete: ' + String(err));
+      alert('Failed to delete empty categories: ' + String(err));
     } finally {
       setCleaningUp(false);
     }
@@ -233,55 +234,66 @@ export function CategoriesPage() {
 
   return (
     <div className="flex-1 min-h-0 flex flex-col space-y-2.5 sm:space-y-3.5 animate-fade-in pb-16 lg:pb-0">
-      {/* Page Header */}
-      <div className="flex-shrink-0 flex items-center justify-between gap-2">
-        <div className="hidden lg:block">
-          <h1 className="text-xl sm:text-2xl font-bold text-surface-50 tracking-tight flex items-center gap-2">
-            <span>🏷️</span>
-            <span>Categories & Negosyo</span>
+      {/* ── ROW 1: Standard Compact Page Header ── */}
+      <div className="flex-shrink-0 flex items-center justify-between gap-2 flex-wrap sm:flex-nowrap">
+        <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+          <h1 className="text-sm sm:text-base font-extrabold text-surface-100 tracking-tight flex items-center gap-1.5 whitespace-nowrap">
+            <svg className="w-4 h-4 text-primary-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M7 7h.01M7 3h5c.512 0 1.024.195 1.414.586l7 7a2 2 0 010 2.828l-7 7a2 2 0 01-2.828 0l-7-7A1.994 1.994 0 013 12V7a4 4 0 014-4z" />
+            </svg>
+            <span>Categories & Departments</span>
           </h1>
-          <p className="text-surface-400 mt-0.5 text-xs sm:text-sm">
-            Pamahalaan ang mga kategorya kada linya ng negosyo nang hiwalay at organisado
-          </p>
+
+          {/* Inlined Scope Tabs */}
+          <div className="inline-flex items-center bg-surface-900/80 p-0.5 rounded-lg border border-surface-800/50 shrink-0">
+            <button
+              type="button"
+              onClick={() => setOnlyWithProducts(false)}
+              className={`px-2 py-0.5 rounded text-[10px] font-bold transition-all cursor-pointer whitespace-nowrap ${
+                !onlyWithProducts ? 'bg-surface-700 text-white shadow-xs' : 'text-surface-400 hover:text-surface-200'
+              }`}
+            >
+              All ({allDeptCategories.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setOnlyWithProducts(true)}
+              className={`px-2 py-0.5 rounded text-[10px] font-bold transition-all cursor-pointer whitespace-nowrap ${
+                onlyWithProducts ? 'bg-emerald-600 text-white shadow-xs' : 'text-surface-400 hover:text-surface-200'
+              }`}
+            >
+              Active ({activeCount})
+            </button>
+          </div>
         </div>
-        <div className="flex items-center gap-1.5 w-full lg:w-auto justify-end flex-wrap">
+
+        {/* Right Actions */}
+        <div className="flex items-center gap-1.5 shrink-0 ml-auto">
           {emptyCategoriesInDept.length > 0 && (
             <button
               onClick={handleCleanupEmptyCategories}
               disabled={cleaningUp}
-              className="flex items-center gap-1 px-2.5 sm:px-3 py-1.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/30 text-xs font-semibold transition-all cursor-pointer whitespace-nowrap shadow-xs"
-              title="Tanggalin lahat ng kategorya na 0 ang laman"
+              className="h-7 px-2.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/30 text-xs font-semibold transition-all cursor-pointer whitespace-nowrap shadow-xs flex items-center gap-1"
+              title="Remove empty categories without products"
             >
-              <span>🗑️</span>
-              <span>{cleaningUp ? 'Tinatanggal...' : `Tanggalin Walang Laman (${emptyCategoriesInDept.length})`}</span>
+              <span>Clean Empty ({emptyCategoriesInDept.length})</span>
             </button>
           )}
-          <button
-            onClick={() => setOnlyWithProducts(prev => !prev)}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-semibold transition-all cursor-pointer whitespace-nowrap shadow-xs ${
-              onlyWithProducts
-                ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
-                : 'bg-surface-800 border-surface-700 text-surface-300 hover:text-surface-100'
-            }`}
-            title="I-filter ang mga kategoryang may laman lang"
-          >
-            <span>{onlyWithProducts ? '✅' : '👁️'}</span>
-            <span>{onlyWithProducts ? `May Produkto Lang (${activeCount})` : `Lahat ng Categories (${allDeptCategories.length})`}</span>
-          </button>
+
           <button
             onClick={() => setShowDeptModal(true)}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-surface-800 hover:bg-surface-700 text-surface-200 border border-surface-700 text-xs sm:text-sm font-semibold transition-all cursor-pointer whitespace-nowrap shadow-xs"
-            title="Magdagdag o mag-ayos ng mga Negosyo"
+            className="h-7 px-2.5 rounded-lg bg-surface-850 hover:bg-surface-800 text-surface-200 border border-surface-800/70 text-xs font-semibold transition-all cursor-pointer whitespace-nowrap shadow-xs flex items-center gap-1"
+            title="Manage Business Lines & Departments"
           >
-            <span>🏢</span>
-            <span>+ Bagong Negosyo</span>
+            <span>Business Lines</span>
           </button>
+
           <button
             onClick={() => { setEditing(null); setShowForm(true); }}
-            className="flex items-center gap-1.5 px-3 sm:px-4 py-1.5 rounded-xl bg-primary-600 hover:bg-primary-500 text-white text-xs sm:text-sm font-semibold shadow-xs shadow-primary-600/20 transition-all cursor-pointer whitespace-nowrap"
+            className="h-7 px-3 rounded-lg bg-primary-600 hover:bg-primary-500 text-white text-[11px] font-semibold shadow-xs transition-all cursor-pointer whitespace-nowrap flex items-center gap-1 active:scale-95"
           >
-            <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
+            <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M12 4v16m8-8H4" />
             </svg>
             <span>+ Add Category</span>
           </button>
@@ -290,167 +302,124 @@ export function CategoriesPage() {
 
       {noticeMsg && (
         <div className="flex-shrink-0 bg-primary-500/10 border border-primary-500/30 rounded-xl px-3 py-2 flex items-center justify-between text-xs text-primary-300 font-medium">
-          <span>💾 {noticeMsg}</span>
-          <button onClick={() => setNoticeMsg(null)} className="text-surface-400 hover:text-white ml-2 cursor-pointer">✕</button>
+          <span>{noticeMsg}</span>
+          <button onClick={() => setNoticeMsg(null)} className="text-surface-400 hover:text-white ml-2 cursor-pointer p-0.5">
+            <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+            </svg>
+          </button>
         </div>
       )}
 
       {error && (
         <div className="flex-shrink-0 bg-danger-500/10 border border-danger-500/30 rounded-xl p-3">
-          <p className="text-danger-500 text-xs sm:text-sm">⚠️ {error}</p>
+          <p className="text-danger-500 text-xs sm:text-sm flex items-center gap-1.5">
+            <svg className="w-4 h-4 text-danger-400 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
+            </svg>
+            <span>{error}</span>
+          </p>
         </div>
       )}
 
-      {/* ── Strict Department Ribbon (NO "Lahat" button) ── */}
-      <div className="flex-shrink-0 flex items-center justify-between gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
-        <div className="flex items-center gap-1.5 shrink-0">
-          <span className="text-[10px] font-bold text-surface-400 uppercase tracking-wider shrink-0 mr-1 hidden sm:inline">
-            Negosyo:
-          </span>
-          {departments.map(dept => {
-            const isActive = selectedDept === dept.id;
-            return (
-              <button
-                key={dept.id}
-                onClick={() => setSelectedDept(dept.id)}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all shrink-0 cursor-pointer border ${
-                  isActive
-                    ? `${dept.activeColor} shadow-md`
-                    : 'bg-surface-800/80 hover:bg-surface-700/80 text-surface-400 hover:text-surface-200 border-surface-700/60'
-                }`}
-              >
-                <span>{dept.icon}</span>
-                <span>{dept.label}</span>
-                <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-mono ${
-                  isActive ? 'bg-white/20 text-white' : 'bg-surface-700/60 text-surface-400'
-                }`}>
-                  {categories.filter(c => getDeptOfCategory(c) === dept.id).length}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-
-        {/* In-place Edit Button for Active Department */}
-        <button
-          onClick={() => {
-            setDeptToEdit(activeDeptInfo);
-            setShowDeptModal(true);
-          }}
-          className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-surface-800/90 hover:bg-surface-700 text-surface-300 hover:text-surface-100 border border-surface-700/60 text-xs font-semibold transition-all cursor-pointer whitespace-nowrap shadow-xs shrink-0"
-          title={`I-edit ang Profile, Icon, o Unit ng ${activeDeptInfo?.label}`}
-        >
-          <span>⚙️</span>
-          <span className="hidden xs:inline">Ayusin ang {activeDeptInfo?.label}</span>
-        </button>
-      </div>
-
-      {/* KPI Summary Cards (Scoped strictly to active department) */}
-      <div className="flex-shrink-0 grid grid-cols-3 gap-1.5 sm:gap-2">
-        <div className="p-1.5 sm:p-2.5 rounded-xl bg-surface-800/90 border border-surface-700/60 shadow-xs flex items-center justify-between">
-          <div className="min-w-0">
-            <span className="text-[9px] sm:text-[10px] font-bold text-surface-400 uppercase tracking-wider block truncate">
-              {activeDeptInfo?.label} Categories
-            </span>
-            <span className="text-xs sm:text-base font-extrabold text-surface-100 block truncate">{deptCategories.length}</span>
-          </div>
-          <span className="text-[9px] sm:text-[10px] text-surface-500 font-medium shrink-0 ml-1">uri</span>
-        </div>
-        <div className="p-1.5 sm:p-2.5 rounded-xl bg-surface-800/90 border border-surface-700/60 shadow-xs flex items-center justify-between">
-          <div className="min-w-0">
-            <span className="text-[9px] sm:text-[10px] font-bold text-surface-400 uppercase tracking-wider block truncate">With Items</span>
-            <span className="text-xs sm:text-base font-extrabold text-emerald-400 block truncate">{activeCount}</span>
-          </div>
-          <span className="text-[9px] sm:text-[10px] text-surface-500 font-medium shrink-0 ml-1">may laman</span>
-        </div>
-        <div className="p-1.5 sm:p-2.5 rounded-xl bg-surface-800/90 border border-surface-700/60 shadow-xs flex items-center justify-between">
-          <div className="min-w-0">
-            <span className="text-[9px] sm:text-[10px] font-bold text-surface-400 uppercase tracking-wider block truncate">Total Products</span>
-            <span className="text-xs sm:text-base font-extrabold text-primary-400 block truncate">{totalProducts}</span>
-          </div>
-          <span className="text-[9px] sm:text-[10px] text-surface-500 font-medium shrink-0 ml-1">sa {activeDeptInfo?.label}</span>
-        </div>
-      </div>
-
-      {/* Search Bar */}
-      <div className="flex-shrink-0 relative">
-        <svg className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-surface-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
-        </svg>
-        <input
-          type="text"
-          value={search}
-          onChange={e => setSearch(e.target.value)}
-          placeholder={`Maghanap ng kategorya sa ${activeDeptInfo?.label || 'Negosyo'}...`}
-          className="w-full pl-8 pr-3 py-1.5 rounded-lg bg-surface-900 border border-surface-700 text-surface-100 text-xs placeholder:text-surface-500 focus:outline-none focus:border-primary-500 transition-colors"
+      {/* ── ROW 2: Standard Business Filter Ribbon ── */}
+      <div className="flex-shrink-0">
+        <BusinessFilterRibbon
+          selectedBusiness={selectedDept}
+          showAllOption={false}
+          onSelectBusiness={(deptId) => setSelectedDept(deptId as any)}
         />
       </div>
 
-      {/* Main Table / Cards Card Container */}
-      <div className="flex-1 min-h-0 bg-surface-800/50 rounded-xl border border-surface-700/50 flex flex-col overflow-hidden shadow-sm">
-        {/* Header Bar with View Switcher */}
-        <div className="px-3 py-2 sm:px-4 sm:py-2.5 bg-surface-900/70 border-b border-surface-700/50 flex items-center justify-between gap-2 flex-nowrap shrink-0">
-          <div className="flex items-center gap-2 min-w-0">
-            <h3 className="text-xs sm:text-sm font-bold text-surface-100 flex items-center gap-1.5 truncate">
-              <span>{activeDeptInfo?.icon || '🏷️'}</span>
-              <span>Kategorya sa {activeDeptInfo?.label}</span>
-            </h3>
-            <span className="text-[10px] sm:text-xs text-surface-400 hidden sm:inline whitespace-nowrap">
-              ({filteredCategories.length} kategorya)
-            </span>
-          </div>
-
-          {/* View Switcher */}
-          <div className="flex items-center gap-1 bg-surface-800/80 p-0.5 rounded-lg border border-surface-700/60 shrink-0">
-            <button
-              onClick={() => setViewMode('cards')}
-              className={`px-2 py-0.5 text-xs font-medium rounded transition-colors cursor-pointer flex items-center gap-1 whitespace-nowrap ${
-                viewMode === 'cards'
-                  ? 'bg-primary-600 text-white shadow-xs'
-                  : 'text-surface-400 hover:text-surface-200'
-              }`}
-              title="Cards View"
-            >
-              <span>📱</span> <span className="hidden xs:inline">Cards</span>
-            </button>
-            <button
-              onClick={() => setViewMode('table')}
-              className={`px-2 py-0.5 text-xs font-medium rounded transition-colors cursor-pointer flex items-center gap-1 whitespace-nowrap ${
-                viewMode === 'table'
-                  ? 'bg-primary-600 text-white shadow-xs'
-                  : 'text-surface-400 hover:text-surface-200'
-              }`}
-              title="Table View"
-            >
-              <span>📋</span> <span className="hidden xs:inline">Table</span>
-            </button>
-          </div>
+      {/* ── ROW 3: Single Unified Search & Inlined Metrics Bar ── */}
+      <div className="flex-shrink-0 flex items-center gap-1.5 flex-nowrap overflow-x-auto no-scrollbar">
+        <div className="relative flex-1 min-w-[130px] max-w-xs">
+          <svg className="absolute left-2 top-1/2 -translate-y-1/2 w-3 h-3 text-surface-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+          </svg>
+          <input
+            type="text"
+            value={search}
+            onChange={e => setSearch(e.target.value)}
+            placeholder={`Search categories in ${activeDeptInfo?.label || 'Department'}...`}
+            className="w-full h-7 pl-7 pr-3 text-[11px] rounded-lg bg-surface-900/80 border border-surface-800/50 text-surface-100 placeholder-surface-500 focus:outline-none focus:border-primary-500"
+          />
         </div>
 
+        {/* Inlined Metrics Pills */}
+        <span className="h-7 px-2 rounded-lg bg-surface-850/70 border border-surface-800/40 flex items-center gap-1 text-[10px] font-bold shrink-0">
+          <span className="text-surface-400">Total</span>
+          <span className="text-surface-100 font-mono">{allDeptCategories.length} Categories</span>
+        </span>
+        <span className="h-7 px-2 rounded-lg bg-surface-850/70 border border-surface-800/40 flex items-center gap-1 text-[10px] font-bold shrink-0">
+          <span className="text-surface-400">Active</span>
+          <span className="text-emerald-400 font-mono">{activeCount}</span>
+        </span>
+        <span className="h-7 px-2 rounded-lg bg-surface-850/70 border border-surface-800/40 flex items-center gap-1 text-[10px] font-bold shrink-0 hidden sm:flex">
+          <span className="text-surface-400">Products</span>
+          <span className="text-primary-400 font-mono">{totalProducts}</span>
+        </span>
+
+        {/* Inlined View Switcher (Cards vs Table) */}
+        <div className="flex items-center gap-0.5 bg-surface-900 p-0.5 rounded-lg border border-surface-800/60 shrink-0 ml-auto">
+          <button
+            type="button"
+            onClick={() => setViewMode('table')}
+            className={`h-6 px-2 rounded text-[10px] font-semibold transition-colors cursor-pointer flex items-center gap-1.5 ${
+              viewMode === 'table' ? 'bg-primary-600 text-white shadow-xs' : 'text-surface-400 hover:text-surface-200'
+            }`}
+            title="Table View"
+          >
+            <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 10h16M4 14h16M4 18h16" />
+            </svg>
+            <span className="hidden md:inline">Table</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setViewMode('cards')}
+            className={`h-6 px-2 rounded text-[10px] font-semibold transition-colors cursor-pointer flex items-center gap-1.5 ${
+              viewMode === 'cards' ? 'bg-primary-600 text-white shadow-xs' : 'text-surface-400 hover:text-surface-200'
+            }`}
+            title="Cards View"
+          >
+            <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z" />
+            </svg>
+            <span className="hidden md:inline">Cards</span>
+          </button>
+        </div>
+      </div>
+{/* Main Table / Cards Card Container */}
+      <div className="flex-1 min-h-0 bg-surface-800/50 rounded-xl border border-surface-800/40 flex flex-col overflow-hidden shadow-sm">
         {/* Content Container */}
         <div className="flex-1 min-h-0 overflow-y-auto">
           {loading ? (
             <div className="flex-1 min-h-0 flex items-center justify-center py-16">
               <div className="flex flex-col items-center gap-2">
                 <div className="w-8 h-8 border-3 border-primary-500/30 border-t-primary-500 rounded-full animate-spin" />
-                <p className="text-xs text-surface-400">Kinukuha ang talaan ng mga kategorya...</p>
+                <p className="text-xs text-surface-400">Loading categories...</p>
               </div>
             </div>
           ) : filteredCategories.length === 0 ? (
             <div className="flex-1 min-h-0 flex flex-col items-center justify-center py-12 text-center p-4">
-              <span className="text-3xl mb-2 block">{activeDeptInfo?.icon || '🏷️'}</span>
+              <div className="w-10 h-10 rounded-full bg-surface-800 text-surface-400 flex items-center justify-center mb-2">
+                <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M7 7h.01M7 3h5c.512 0 1.024.195 1.414.586l7 7a2 2 0 010 2.828l-7 7a2 2 0 01-2.828 0l-7-7A1.994 1.994 0 013 12V7a4 4 0 014-4z" />
+                </svg>
+              </div>
               <p className="text-surface-300 font-medium text-xs sm:text-sm">
-                {search ? 'Walang nahanap na kategorya' : `Wala pang kategorya sa ${activeDeptInfo?.label}`}
+                {search ? 'No categories found' : `No categories registered for ${activeDeptInfo?.label}`}
               </p>
               <p className="text-surface-500 text-[11px] mt-0.5 mb-3">
-                {search ? 'Subukan ang ibang keyword sa paghahanap' : `Magdagdag ng kategorya para sa ${activeDeptInfo?.label}`}
+                {search ? 'Try using a different search keyword' : `Add your first category for ${activeDeptInfo?.label}`}
               </p>
               {!search && (
                 <button
                   onClick={() => { setEditing(null); setShowForm(true); }}
                   className="px-3.5 py-1.5 rounded-lg bg-primary-600 text-white text-xs font-semibold hover:bg-primary-500 transition-colors cursor-pointer"
                 >
-                  + Magdagdag sa {activeDeptInfo?.label}
+                  + Add Category to {activeDeptInfo?.label}
                 </button>
               )}
             </div>
@@ -460,7 +429,7 @@ export function CategoriesPage() {
               {filteredCategories.map(cat => (
                 <div
                   key={cat.id}
-                  className="bg-surface-900/60 rounded-xl p-3.5 border border-surface-700/60 hover:border-primary-500/40 transition-all flex flex-col justify-between group shadow-xs"
+                  className="bg-surface-900/60 rounded-xl p-3.5 border border-surface-800/40 hover:border-primary-500/40 transition-all flex flex-col justify-between group shadow-xs"
                 >
                   <div>
                     <div className="flex items-start justify-between gap-2">
@@ -478,13 +447,13 @@ export function CategoriesPage() {
                         {cat.description ? (
                           <p className="text-surface-400 text-xs mt-1 line-clamp-2">{cat.description}</p>
                         ) : (
-                          <p className="text-surface-500 text-xs mt-1 italic">Walang deskripsyon</p>
+                          <p className="text-surface-500 text-xs mt-1 italic">No description</p>
                         )}
                       </div>
                       <div className="flex items-center gap-1 shrink-0">
                         <button
                           onClick={() => { setEditing(cat); setShowForm(true); }}
-                          className="p-1.5 rounded-lg text-surface-300 hover:text-primary-400 bg-surface-800 hover:bg-surface-700 border border-surface-700/60 transition-colors cursor-pointer"
+                          className="p-1.5 rounded-lg text-surface-300 hover:text-primary-400 bg-surface-800 hover:bg-surface-700 border border-surface-800/40 transition-colors cursor-pointer"
                           title="Edit Category"
                         >
                           <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -493,7 +462,7 @@ export function CategoriesPage() {
                         </button>
                         <button
                           onClick={() => setDeleteConfirm(cat)}
-                          className="p-1.5 rounded-lg text-surface-300 hover:text-danger-400 bg-surface-800 hover:bg-surface-700 border border-surface-700/60 transition-colors cursor-pointer"
+                          className="p-1.5 rounded-lg text-surface-300 hover:text-danger-400 bg-surface-800 hover:bg-surface-700 border border-surface-800/40 transition-colors cursor-pointer"
                           title="Delete Category"
                         >
                           <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -504,7 +473,7 @@ export function CategoriesPage() {
                     </div>
                   </div>
 
-                  <div className="flex items-center justify-between gap-2 mt-3 pt-2.5 border-t border-surface-700/40 text-[11px]">
+                  <div className="flex items-center justify-between gap-2 mt-3 pt-2.5 border-t border-surface-800/40 text-[11px]">
                     <span className="px-2 py-0.5 rounded-md bg-primary-500/10 text-primary-400 font-semibold border border-primary-500/20">
                       {cat.product_count ?? 0} products
                     </span>
@@ -520,10 +489,10 @@ export function CategoriesPage() {
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse text-xs">
                 <thead>
-                  <tr className="sticky top-0 bg-surface-900/95 z-10 backdrop-blur-xs border-b border-surface-700/80 text-[10px] font-bold text-surface-400 uppercase tracking-wider">
+                  <tr className="sticky top-0 bg-surface-900/95 z-10 backdrop-blur-xs border-b border-surface-800/70 text-[10px] font-bold text-surface-400 uppercase tracking-wider">
                     <th className="px-3 py-2 w-16 text-center">Order</th>
                     <th className="px-3 py-2">Category Name</th>
-                    <th className="px-3 py-2">Negosyo</th>
+                    <th className="px-3 py-2">Business Line</th>
                     <th className="px-3 py-2">Description</th>
                     <th className="px-3 py-2 text-center">Products</th>
                     <th className="px-3 py-2 text-center">Status</th>
@@ -542,8 +511,7 @@ export function CategoriesPage() {
                           {cat.name}
                         </td>
                         <td className="px-3 py-2">
-                          <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold border ${dept?.badgeBg || 'bg-surface-700 text-surface-300 border-surface-600'}`}>
-                            <span>{dept?.icon || '🏢'}</span>
+                          <span className={`inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-bold border ${dept?.badgeBg || 'bg-surface-700 text-surface-300 border-surface-600'}`}>
                             <span>{dept?.label || cat.business_type}</span>
                           </span>
                         </td>
@@ -598,12 +566,12 @@ export function CategoriesPage() {
         </div>
 
         {/* Pinned Card Footer */}
-        <div className="flex-shrink-0 px-3 py-2 bg-surface-900/90 border-t border-surface-700/60 flex items-center justify-between text-[11px] text-surface-400">
+        <div className="flex-shrink-0 px-3 py-2 bg-surface-900/90 border-t border-surface-800/40 flex items-center justify-between text-[11px] text-surface-400">
           <span className="truncate">
-            {activeDeptInfo?.label} Kategorya: <strong className="text-surface-200">{filteredCategories.length}</strong>
+            {activeDeptInfo?.label} Categories: <strong className="text-surface-200">{filteredCategories.length}</strong>
           </span>
           <span className="truncate ml-2">
-            Kabuuang Produkto: <strong className="text-primary-400">{totalProducts}</strong>
+            Total Products: <strong className="text-primary-400">{totalProducts}</strong>
           </span>
         </div>
       </div>
@@ -639,7 +607,7 @@ export function CategoriesPage() {
       {/* Delete confirmation */}
       {deleteConfirm && createPortal(
         <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/60 backdrop-blur-sm">
-          <div className="bg-surface-800 rounded-2xl p-5 sm:p-6 max-w-sm w-full border border-surface-700 shadow-2xl animate-fade-in max-h-[90dvh] overflow-y-auto">
+          <div className="bg-surface-800 rounded-2xl p-5 sm:p-6 max-w-sm w-full border border-surface-800/80 shadow-2xl animate-fade-in max-h-[90dvh] overflow-y-auto">
             <h3 className="text-lg font-bold text-surface-100 mb-2">Delete Category?</h3>
             <p className="text-surface-400 text-sm mb-6">
               Delete <strong className="text-surface-200">{deleteConfirm.name}</strong>? Products in this category will become uncategorized.
@@ -691,7 +659,7 @@ function CategoryFormModal({ category, defaultDept, departments, onSave, onClose
 
   return createPortal(
     <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/60 backdrop-blur-sm">
-      <div className="bg-surface-800 rounded-2xl p-5 sm:p-6 max-w-md w-full border border-surface-700 shadow-2xl animate-fade-in max-h-[90dvh] overflow-y-auto">
+      <div className="bg-surface-800 rounded-2xl p-5 sm:p-6 max-w-md w-full border border-surface-800/80 shadow-2xl animate-fade-in max-h-[90dvh] overflow-y-auto">
         <div className="flex items-center justify-between mb-4">
           <h3 className="text-lg font-bold text-surface-100">{category ? 'Edit Category' : 'New Category'}</h3>
           <button type="button" onClick={onClose} className="p-1 rounded-lg text-surface-400 hover:text-surface-200 hover:bg-surface-700">
@@ -702,7 +670,7 @@ function CategoryFormModal({ category, defaultDept, departments, onSave, onClose
         <form onSubmit={handleSubmit} className="space-y-4">
           {/* Business Line Selector */}
           <div>
-            <label className="block text-xs font-medium text-surface-400 mb-1.5">Linya ng Negosyo (Business Line) *</label>
+            <label className="block text-xs font-medium text-surface-400 mb-1.5">Business Line / Department *</label>
             <div className="grid grid-cols-2 gap-2">
               {departments.map(dept => {
                 const isSelected = businessType === dept.id;
@@ -714,7 +682,7 @@ function CategoryFormModal({ category, defaultDept, departments, onSave, onClose
                     className={`flex items-center gap-2 p-2 rounded-xl border text-xs font-bold transition-all text-left cursor-pointer ${
                       isSelected
                         ? `${dept.activeColor} border-white/20 shadow-xs`
-                        : 'bg-surface-900 border-surface-700 text-surface-300 hover:border-surface-600'
+                        : 'bg-surface-900 border-surface-800/70 text-surface-300 hover:border-surface-600'
                     }`}
                   >
                     <span className="text-base">{dept.icon}</span>

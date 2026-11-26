@@ -33,6 +33,7 @@ function handleExpenses(string $method, ?string $id): void {
 function listExpenses(PDO $pdo): void {
     $pagination = getPagination();
     $category = sanitizeString(getQueryParam('category'));
+    $businessType = sanitizeString(getQueryParam('business_type'));
     $dateFrom = getQueryParam('date_from');
     $dateTo = getQueryParam('date_to');
 
@@ -42,6 +43,10 @@ function listExpenses(PDO $pdo): void {
     if ($category) {
         $where[] = 'category = :category';
         $params[':category'] = $category;
+    }
+    if ($businessType && $businessType !== 'all') {
+        $where[] = '(business_type = :btype OR business_type = "all")';
+        $params[':btype'] = $businessType;
     }
     if ($dateFrom) {
         $where[] = 'expense_date >= :date_from';
@@ -82,10 +87,11 @@ function createExpense(PDO $pdo): void {
     if ($errors) jsonError('Validation failed', 422, $errors);
 
     $stmt = $pdo->prepare(
-        'INSERT INTO expenses (category, description, amount, expense_date) VALUES (:cat, :desc, :amount, :date)'
+        'INSERT INTO expenses (category, business_type, description, amount, expense_date) VALUES (:cat, :btype, :desc, :amount, :date)'
     );
     $stmt->execute([
         ':cat' => sanitizeString($data['category']),
+        ':btype' => sanitizeString($data['business_type'] ?? 'all'),
         ':desc' => sanitizeString($data['description']),
         ':amount' => sanitizeDecimal($data['amount']),
         ':date' => $data['expense_date'],
@@ -102,10 +108,11 @@ function updateExpense(PDO $pdo, int $id): void {
     if (!$existing) jsonNotFound('Expense not found');
 
     $stmt = $pdo->prepare(
-        'UPDATE expenses SET category = :cat, description = :desc, amount = :amount, expense_date = :date WHERE id = :id'
+        'UPDATE expenses SET category = :cat, business_type = :btype, description = :desc, amount = :amount, expense_date = :date WHERE id = :id'
     );
     $stmt->execute([
         ':cat' => sanitizeString($data['category'] ?? $existing['category']),
+        ':btype' => sanitizeString($data['business_type'] ?? ($existing['business_type'] ?? 'all')),
         ':desc' => sanitizeString($data['description'] ?? $existing['description']),
         ':amount' => sanitizeDecimal($data['amount'] ?? $existing['amount']),
         ':date' => $data['expense_date'] ?? $existing['expense_date'],

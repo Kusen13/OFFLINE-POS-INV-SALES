@@ -10,6 +10,7 @@ export interface MonthlyBill {
   id: string; // e.g. 'bill-rent-2026-10'
   month: string; // YYYY-MM
   name: string; // e.g. 'Rent', 'Kuryente', 'Water', 'Wifi'
+  business_type?: string; // 'all' or specific business department
   daily_obligation: number; // e.g. 400
   total_target_amount: number; // e.g. 7000
   due_date?: string; // YYYY-MM-DD
@@ -26,6 +27,7 @@ export interface CapitalItem {
   id: string;
   item_name: string;
   amount: number;
+  business_type?: string; // 'all' or specific business department
   category: string; // e.g. 'Equipment', 'Stock', 'Renovation', 'Permits', 'Deposit'
   date_invested: string; // YYYY-MM-DD
   notes?: string;

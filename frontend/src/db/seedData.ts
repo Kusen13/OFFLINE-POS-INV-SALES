@@ -309,7 +309,7 @@ export async function seedDefaultData(): Promise<void> {
       await createOrderItem(item);
     }
 
-    console.info(`[Seed] ✅ Seeded ${items.length} OrderItems (BBQ Supplier: ${bbqSupplier.name}, Meycauayan: ${meycSupplier.name})`);
+    console.info(`[Seed] [OK] Seeded ${items.length} OrderItems (BBQ Supplier: ${bbqSupplier.name}, Meycauayan: ${meycSupplier.name})`);
   } catch (err) {
     // Non-critical — just log and continue
     console.warn('[Seed] seedDefaultData failed (non-critical):', err);

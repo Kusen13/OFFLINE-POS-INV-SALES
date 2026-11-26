@@ -371,6 +371,7 @@ export async function generateSuggestedReorder(
             sell_by_weight: it.sell_by_weight ?? p?.sell_by_weight ?? false,
             current_stock: p?.current_stock ?? it.current_stock ?? 0,
             min_stock_level: p?.low_stock_threshold ?? it.min_stock_level ?? 6,
+            current_cost: p?.cost_price !== undefined ? Number(p.cost_price) : it.current_cost,
             // Keep prev_stock, order_qty, etc. exactly as locked
           };
         }
@@ -399,6 +400,7 @@ export async function generateSuggestedReorder(
           prev_stock: accuratePrev,
           unsold_qty: accuratePrev,
           suggested_qty: suggested,
+          current_cost: p?.cost_price !== undefined ? Number(p.cost_price) : it.current_cost,
         };
       });
 
@@ -501,6 +503,7 @@ export async function generateSuggestedReorder(
         suggested_qty: suggestedQty,
         order_qty: 0,
         reseller_price: resellerPrice,
+        current_cost: Number(p.cost_price) || 0,
         total_cost: 0,
         unit: p.unit || (isWeight ? 'kg' : (normName === 'suka' ? 'bottle' : 'sticks')),
       });

@@ -59,6 +59,7 @@ export async function saveCustomer(data: {
   credit_limit?: number;
   initial_balance?: number;
   notes?: string;
+  business_type?: string;
 }): Promise<Customer> {
   const db = await getDB();
   const now = nowISO();
@@ -93,6 +94,10 @@ export async function saveCustomer(data: {
       ? existing.current_balance
       : (data.initial_balance || 0),
     notes: data.notes || null,
+    business_type: data.business_type || existing?.business_type || 'all',
+    loyalty_points: existing?.loyalty_points ?? 0,
+    points_earned_total: existing?.points_earned_total ?? 0,
+    points_redeemed_total: existing?.points_redeemed_total ?? 0,
     is_active: true,
     created_at: existing?.created_at || now,
     updated_at: now,
@@ -112,7 +117,7 @@ export async function saveCustomer(data: {
       reference_type: 'INITIAL_BALANCE',
       reference_id: `INIT-${String(id).slice(-4)}`,
       payment_method: 'Credit',
-      notes: 'Panimulang balanse ng utang',
+      notes: 'Opening receivable balance',
       created_at: now,
     };
     await db.put(STORES.CUSTOMER_LEDGER, ledgerEntry);
@@ -130,7 +135,7 @@ export async function recordCustomerPayment(
   customerId: number,
   amount: number,
   paymentMethod: string = 'Cash',
-  notes: string = 'Bayad sa utang'
+  notes: string = 'Payment on account'
 ): Promise<{ success: boolean; paymentReceipt?: string; newBalance: number }> {
   const db = await getDB();
   const now = nowISO();
@@ -207,8 +212,8 @@ export async function recordLocalCreditCharge(
   const cashDown = sale.cash_tendered && sale.cash_tendered > 0 ? sale.cash_tendered : 0;
   const isSplit = cashDown > 0;
   const defaultNote = isSplit 
-    ? `Benta sa POS - Split Payment (DP: ₱${cashDown.toFixed(2)}, Utang: ₱${chargeAmount.toFixed(2)})`
-    : 'Benta sa POS - Utang';
+    ? `POS Checkout - Split Payment (Down: ₱${cashDown.toFixed(2)}, Receivable: ₱${chargeAmount.toFixed(2)})`
+    : 'POS Checkout - Store Credit';
 
   const ledgerEntry: CustomerLedgerEntry = {
     id: Date.now(),
@@ -219,7 +224,7 @@ export async function recordLocalCreditCharge(
     balance_after: newBalance,
     reference_type: 'SALE',
     reference_id: sale.receipt_number,
-    payment_method: 'Utang / Credit',
+    payment_method: 'Store Credit',
     notes: sale.notes || defaultNote,
     created_at: sale.sold_at,
   };
@@ -315,4 +320,41 @@ export async function getDebtPaymentsTotalForDate(dateStr: string): Promise<numb
     return serverTotal || 0;
   }
 }
+
+/**
+ * Update Customer Loyalty Points (StoreHub Loyalty System)
+ * @param customerId ID of customer
+ * @param pointsDelta Points to add (positive) or deduct (negative)
+ * @param isRedemption If true, tracks in points_redeemed_total; if false and positive, tracks in points_earned_total
+ */
+export async function updateCustomerLoyalty(
+  customerId: number,
+  pointsDelta: number,
+  isRedemption: boolean = false
+): Promise<{ newPoints: number }> {
+  try {
+    const db = await getDB();
+    const customer = await db.get(STORES.CUSTOMERS, customerId);
+    if (!customer) return { newPoints: 0 };
+
+    const currentPoints = customer.loyalty_points || 0;
+    const newPoints = Math.max(0, currentPoints + pointsDelta);
+
+    customer.loyalty_points = newPoints;
+    if (isRedemption) {
+      customer.points_redeemed_total = (customer.points_redeemed_total || 0) + Math.abs(pointsDelta);
+    } else if (pointsDelta > 0) {
+      customer.points_earned_total = (customer.points_earned_total || 0) + pointsDelta;
+    }
+    customer.updated_at = nowISO();
+
+    await db.put(STORES.CUSTOMERS, customer);
+    window.dispatchEvent(new CustomEvent('pos_customers_updated', { detail: customer }));
+    return { newPoints };
+  } catch (err) {
+    console.warn('Could not update customer loyalty points:', err);
+    return { newPoints: 0 };
+  }
+}
+
 

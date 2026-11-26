@@ -21,7 +21,7 @@ export const BUSINESS_DEPARTMENTS: BusinessDepartment[] = [
     id: 'barbeque',
     name: 'Barbeque',
     label: 'Barbeque',
-    icon: '🍢',
+    icon: 'bbq',
     tagline: 'Ihaw-Ihaw & Cooked Meals',
     badgeBg: 'bg-surface-800 text-surface-200 border-surface-700/60',
     activeColor: 'bg-primary-600 text-white border-primary-500 shadow-sm',
@@ -32,7 +32,7 @@ export const BUSINESS_DEPARTMENTS: BusinessDepartment[] = [
     id: 'rice',
     name: 'Rice',
     label: 'Bigasan',
-    icon: '🍚',
+    icon: 'rice',
     tagline: 'Kilo & Sako Bigas',
     badgeBg: 'bg-surface-800 text-surface-200 border-surface-700/60',
     activeColor: 'bg-primary-600 text-white border-primary-500 shadow-sm',
@@ -43,7 +43,7 @@ export const BUSINESS_DEPARTMENTS: BusinessDepartment[] = [
     id: 'groceries',
     name: 'Groceries',
     label: 'Groceries',
-    icon: '🛒',
+    icon: 'groceries',
     tagline: 'Sari-Sari & Groceries',
     badgeBg: 'bg-surface-800 text-surface-200 border-surface-700/60',
     activeColor: 'bg-primary-600 text-white border-primary-500 shadow-sm',
@@ -54,7 +54,7 @@ export const BUSINESS_DEPARTMENTS: BusinessDepartment[] = [
     id: 'vegetables',
     name: 'Vegetables',
     label: 'Gulayan',
-    icon: '🥬',
+    icon: 'vegetables',
     tagline: 'Sariwang Gulay & Rekado',
     badgeBg: 'bg-surface-800 text-surface-200 border-surface-700/60',
     activeColor: 'bg-primary-600 text-white border-primary-500 shadow-sm',
@@ -117,6 +117,8 @@ export interface Product {
   supplier_id?: string;         // UUID of linked supplier
   supplier_name?: string;       // Denormalized supplier name for quick display
   reseller_price?: number;      // Wholesale / reseller price per unit
+  parent_product_id?: number | null;  // Master/parent SKU for linked variant conversions
+  conversion_multiplier?: number;      // Multiplier vs base unit (e.g. 5 for 5kg pack, 25 for 25kg sako)
   image_path: string | null;
   is_active: boolean;
   created_at: string;
@@ -133,6 +135,8 @@ export interface ProductFormData {
   cost_price: number;
   selling_price: number;        // Required only for 'product' type; 0 for 'supply'
   reseller_price?: number;
+  parent_product_id?: number | null;
+  conversion_multiplier?: number;
   current_stock?: number;
   initial_stock?: number;
   initial_stock_date?: string;
@@ -151,30 +155,30 @@ export interface ProductFormData {
 // Key: category name (lowercase, trimmed)
 // ============================================================
 export const CATEGORY_ICONS: Record<string, string> = {
-  'bbq': '🔥',
-  'ihaw': '🔥',
-  'bbq & ihaw': '🔥',
-  'gulay': '🥬',
-  'mga gulay': '🥬',
-  'isda': '🐟',
-  'isda & seafood': '🐟',
-  'seafood': '🦐',
-  'bigas': '🍚',
-  'bigas & butil': '🍚',
-  'pampalasa': '🧴',
-  'pampalasa / sauce': '🧴',
-  'sauce': '🧴',
-  'grocery': '🏪',
-  'canned goods': '🥫',
-  'grocery / canned': '🥫',
-  'inumin': '🥛',
-  'mga inumin': '🥛',
-  'drinks': '🥛',
-  'pang-bahay': '🧹',
-  'snacks': '🍡',
-  'supplies': '📦',
-  'supply': '📦',
-  'default': '📦',
+  'bbq': 'bbq',
+  'ihaw': 'bbq',
+  'bbq & ihaw': 'bbq',
+  'gulay': 'produce',
+  'mga gulay': 'produce',
+  'isda': 'fish',
+  'isda & seafood': 'fish',
+  'seafood': 'fish',
+  'bigas': 'rice',
+  'bigas & butil': 'rice',
+  'pampalasa': 'sauce',
+  'pampalasa / sauce': 'sauce',
+  'sauce': 'sauce',
+  'grocery': 'grocery',
+  'canned goods': 'canned',
+  'grocery / canned': 'canned',
+  'inumin': 'drinks',
+  'mga inumin': 'drinks',
+  'drinks': 'drinks',
+  'pang-bahay': 'supplies',
+  'snacks': 'grocery',
+  'supplies': 'supplies',
+  'supply': 'supplies',
+  'default': 'default',
 };
 
 export const CATEGORY_COLORS: Record<string, string> = {
@@ -200,11 +204,9 @@ export const CATEGORY_COLORS: Record<string, string> = {
   'default': 'bg-surface-700/50 border-surface-600/40 text-surface-300',
 };
 
-/** Resolve icon for a category by name, case-insensitive */
-export function getCategoryIcon(categoryName?: string): string {
-  if (!categoryName) return CATEGORY_ICONS['default'];
-  const key = categoryName.toLowerCase().trim();
-  return CATEGORY_ICONS[key] ?? CATEGORY_ICONS['default'];
+/** Resolve icon for a category by name, case-insensitive (deprecated, use CategoryIcon component) */
+export function getCategoryIcon(_categoryName?: string): string {
+  return '';
 }
 
 /** Resolve Tailwind color classes for a category by name, case-insensitive */

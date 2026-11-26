@@ -103,11 +103,11 @@ export async function restoreFullSystemBackup(file: File): Promise<{
   try {
     pkg = JSON.parse(text);
   } catch {
-    throw new Error('Hindi mabasa ang file. Siguraduhing wastong .posbackup o .json file ito.');
+    throw new Error('Unable to read file. Please ensure it is a valid .posbackup or .json file.');
   }
 
   if (pkg.app !== 'OFFLINE_POS_INV_SALES' || !pkg.data) {
-    throw new Error('Hindi tugma ang backup file para sa POS system na ito.');
+    throw new Error('Incompatible backup file format for this POS system.');
   }
 
   const db = await getDB();
@@ -175,7 +175,7 @@ export async function restoreFullSystemBackup(file: File): Promise<{
   return {
     success: true,
     storeName: pkg.storeName || 'Tindahan',
-    message: `Matagumpay na naibalik ang backup ng tindahan (${pkg.storeName || 'Tindahan'})!`,
+    message: `Store backup restored successfully (${pkg.storeName || 'Store'})!`,
     counts: {
       products: data.products?.length || 0,
       sales: data.pendingSales?.length || 0,

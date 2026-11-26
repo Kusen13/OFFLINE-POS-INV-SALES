@@ -77,7 +77,7 @@ export function ProductCameraCaptureModal({ isOpen, onClose, onCapture }: Produc
 
       try {
         if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-          throw new Error('Hindi suportado ang Camera sa browser o device na ito.');
+          throw new Error('Camera is not supported on this browser or device.');
         }
 
         const stream = await navigator.mediaDevices.getUserMedia({
@@ -103,9 +103,9 @@ export function ProductCameraCaptureModal({ isOpen, onClose, onCapture }: Produc
         if (isCancelled) return;
         console.error('Camera access error:', err);
         if (err.name === 'NotAllowedError' || err.name === 'PermissionDeniedError') {
-          setCameraError('Kailangang payagan ang Camera Permission sa browser para makakuha ng picture.');
+          setCameraError('Camera permission required to capture product photos.');
         } else if (err.name === 'NotFoundError' || err.name === 'DevicesNotFoundError') {
-          setCameraError('Walang nahanap na camera o webcam sa device na ito.');
+          setCameraError('No camera detected on this device.');
         } else {
           // If environment failed, retry with basic video: true
           try {
@@ -121,7 +121,7 @@ export function ProductCameraCaptureModal({ isOpen, onClose, onCapture }: Produc
             }
             return;
           } catch (fallbackErr) {
-            setCameraError('Hindi mabuksan ang camera. Subukang i-restart ang browser o gamitin ang file upload.');
+            setCameraError('Unable to open camera. Please restart browser or upload an image file.');
           }
         }
       } finally {
@@ -182,22 +182,30 @@ export function ProductCameraCaptureModal({ isOpen, onClose, onCapture }: Produc
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/85 backdrop-blur-md animate-fade-in">
-      <div className="bg-surface-900 border border-surface-700 rounded-3xl max-w-sm w-full overflow-hidden shadow-2xl flex flex-col">
+      <div className="bg-surface-900 border border-surface-800/80 rounded-3xl max-w-sm w-full overflow-hidden shadow-2xl flex flex-col">
         {/* Header */}
-        <div className="px-4 py-3 bg-surface-850 border-b border-surface-750 flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <span className="text-xl">📸</span>
+        <div className="px-4 py-3 bg-surface-850 border-b border-surface-800/60 flex items-center justify-between">
+          <div className="flex items-center gap-2.5">
+            <div className="w-8 h-8 rounded-lg bg-surface-800 border border-surface-700/60 flex items-center justify-center text-primary-400">
+              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z" />
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 13a3 3 0 11-6 0 3 3 0 016 0z" />
+              </svg>
+            </div>
             <div>
-              <h3 className="text-sm font-bold text-surface-50">Kunan ng Litrato</h3>
-              <p className="text-[10px] text-surface-400">Live Camera para sa Produkto</p>
+              <h3 className="text-sm font-bold text-surface-50">Take Photo</h3>
+              <p className="text-[10px] text-surface-400">Product Camera Capture</p>
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
             className="p-1.5 rounded-xl bg-surface-800 text-surface-400 hover:text-white hover:bg-surface-700 transition-colors cursor-pointer"
+            aria-label="Close"
           >
-            ✕
+            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+            </svg>
           </button>
         </div>
 
@@ -205,14 +213,18 @@ export function ProductCameraCaptureModal({ isOpen, onClose, onCapture }: Produc
         <div className="relative w-full aspect-square bg-black overflow-hidden flex items-center justify-center">
           {cameraError ? (
             <div className="p-6 text-center space-y-3">
-              <span className="text-4xl">⚠️</span>
+              <div className="w-12 h-12 rounded-full bg-rose-500/20 text-rose-400 flex items-center justify-center mx-auto">
+                <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
+                </svg>
+              </div>
               <p className="text-xs text-rose-400 font-semibold leading-relaxed">{cameraError}</p>
               <button
                 type="button"
                 onClick={() => setFacingMode(prev => prev === 'environment' ? 'user' : 'environment')}
-                className="px-4 py-2 rounded-xl bg-surface-800 text-surface-200 text-xs font-bold border border-surface-700 hover:bg-surface-750 cursor-pointer"
+                className="px-4 py-2 rounded-xl bg-surface-800 text-surface-200 text-xs font-bold border border-surface-800/70 hover:bg-surface-800 cursor-pointer"
               >
-                Subukan ang Ibang Camera
+                Switch Camera
               </button>
             </div>
           ) : (
@@ -228,7 +240,7 @@ export function ProductCameraCaptureModal({ isOpen, onClose, onCapture }: Produc
               {isStarting && (
                 <div className="absolute inset-0 bg-black/70 flex flex-col items-center justify-center gap-2 text-surface-300">
                   <div className="w-8 h-8 border-3 border-primary-500/30 border-t-primary-500 rounded-full animate-spin" />
-                  <p className="text-xs font-semibold">Binubuksan ang camera...</p>
+                  <p className="text-xs font-semibold">Initializing camera...</p>
                 </div>
               )}
 
@@ -250,7 +262,7 @@ export function ProductCameraCaptureModal({ isOpen, onClose, onCapture }: Produc
                   type="button"
                   onClick={() => setFacingMode(prev => prev === 'environment' ? 'user' : 'environment')}
                   className="absolute top-3 right-3 p-2 rounded-full bg-black/60 backdrop-blur-md text-white border border-white/20 hover:bg-black/80 transition-all cursor-pointer shadow-lg active:scale-95"
-                  title="Palitan ang camera (Front / Back)"
+                  title="Switch Camera (Front / Back)"
                 >
                   <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
@@ -262,13 +274,13 @@ export function ProductCameraCaptureModal({ isOpen, onClose, onCapture }: Produc
         </div>
 
         {/* Footer Shutter Controls */}
-        <div className="p-4 bg-surface-850 border-t border-surface-750 flex items-center justify-between gap-3">
+        <div className="p-4 bg-surface-850 border-t border-surface-800/60 flex items-center justify-between gap-3">
           <button
             type="button"
             onClick={onClose}
             className="flex-1 py-3 rounded-2xl bg-surface-800 hover:bg-surface-750 text-surface-300 text-xs font-bold transition-colors cursor-pointer"
           >
-            Kanselahin
+            Cancel
           </button>
 
           <button
@@ -277,8 +289,11 @@ export function ProductCameraCaptureModal({ isOpen, onClose, onCapture }: Produc
             onClick={handleSnap}
             className="flex-2 py-3.5 rounded-2xl bg-primary-600 hover:bg-primary-500 disabled:opacity-40 disabled:cursor-not-allowed text-white text-xs sm:text-sm font-black transition-all shadow-xl shadow-primary-950/50 flex items-center justify-center gap-2 cursor-pointer active:scale-95"
           >
-            <span className="text-base">📸</span>
-            <span>Kunan ng Litrato</span>
+            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z" />
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 13a3 3 0 11-6 0 3 3 0 016 0z" />
+            </svg>
+            <span>Take Photo</span>
           </button>
         </div>
       </div>

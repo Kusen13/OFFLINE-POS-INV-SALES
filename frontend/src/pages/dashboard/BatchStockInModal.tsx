@@ -60,7 +60,7 @@ export function BatchStockInModal({ items, onClose, onSuccess }: BatchStockInMod
     e.preventDefault();
     const toProcess = rows.filter(r => r.qty > 0);
     if (toProcess.length === 0) {
-      setError('Maglagay ng dami (Quantity > 0) sa kahit isang produkto.');
+      setError('Please enter a quantity (> 0) for at least one item.');
       return;
     }
 
@@ -102,15 +102,18 @@ export function BatchStockInModal({ items, onClose, onSuccess }: BatchStockInMod
 
   return createPortal(
     <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/70 backdrop-blur-sm">
-      <div className="bg-surface-800 rounded-2xl p-4 sm:p-6 max-w-2xl w-full border border-surface-700 shadow-2xl animate-fade-in flex flex-col max-h-[92dvh]">
+      <div className="bg-surface-800 rounded-2xl p-4 sm:p-6 max-w-2xl w-full border border-surface-800/80 shadow-2xl animate-fade-in flex flex-col max-h-[92dvh]">
         {/* Header */}
-        <div className="flex items-center justify-between pb-3 border-b border-surface-700/60 flex-shrink-0">
+        <div className="flex items-center justify-between pb-3 border-b border-surface-800/60 flex-shrink-0">
           <div>
             <h3 className="text-lg font-bold text-surface-100 flex items-center gap-2">
-              <span>📥</span> Receive Stock / Re-Order
+              <svg className="w-5 h-5 text-primary-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+              </svg>
+              <span>Receive Stock / Re-Order</span>
             </h3>
             <p className="text-xs text-surface-400 mt-0.5">
-              Pagtanggap ng bagong batch mula sa supplier at dagdag sa imbentaryo
+              Receive delivery batches from suppliers and update inventory stocks
             </p>
           </div>
           <button
@@ -124,8 +127,11 @@ export function BatchStockInModal({ items, onClose, onSuccess }: BatchStockInMod
         </div>
 
         {error && (
-          <div className="my-3 p-3 rounded-xl bg-danger-500/10 border border-danger-500/30 text-danger-400 text-xs sm:text-sm flex-shrink-0">
-            ⚠️ {error}
+          <div className="my-3 p-3 rounded-xl bg-danger-500/10 border border-danger-500/30 text-danger-400 text-xs sm:text-sm flex-shrink-0 flex items-center gap-1.5">
+            <svg className="w-4 h-4 text-danger-400 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
+            </svg>
+            <span>{error}</span>
           </div>
         )}
 
@@ -170,10 +176,10 @@ export function BatchStockInModal({ items, onClose, onSuccess }: BatchStockInMod
           </div>
 
           {/* Product Items Table */}
-          <div className="flex-1 min-h-0 bg-surface-900/60 rounded-xl border border-surface-700/50 overflow-hidden flex flex-col mb-3">
+          <div className="flex-1 min-h-0 bg-surface-900/60 rounded-xl border border-surface-800/50 overflow-hidden flex flex-col mb-3">
             <div className="flex-1 min-h-0 overflow-y-auto">
               <table className="w-full text-left">
-                <thead className="sticky top-0 bg-surface-900 border-b border-surface-700/60 z-10">
+                <thead className="sticky top-0 bg-surface-900 border-b border-surface-800/60 z-10">
                   <tr>
                     <th className="px-3 py-2 text-xs font-semibold text-surface-400">Product</th>
                     <th className="px-2 py-2 text-xs font-semibold text-surface-400 text-center">Cur. Stock</th>
@@ -200,13 +206,13 @@ export function BatchStockInModal({ items, onClose, onSuccess }: BatchStockInMod
                           <input
                             type="number"
                             min="0"
-                            step="1"
+                            step="any"
                             value={row.qty === 0 ? '' : row.qty}
                             placeholder="0"
                             onFocus={e => e.target.select()}
                             onClick={e => (e.target as HTMLInputElement).select()}
-                            onChange={e => updateRow(row.productId, 'qty', parseInt(e.target.value) || 0)}
-                            className="w-20 px-2 py-1 text-center rounded-lg bg-surface-800 border border-surface-600/60 text-surface-100 text-xs sm:text-sm focus:border-primary-500 focus:outline-none"
+                            onChange={e => updateRow(row.productId, 'qty', parseFloat(e.target.value) || 0)}
+                            className="w-20 px-2 py-1 text-center rounded-lg bg-surface-800 border border-surface-600/60 text-surface-100 text-xs sm:text-sm font-bold tabular-nums focus:border-primary-500 focus:outline-none"
                           />
                         </td>
                         <td className="px-2 py-2 text-right">
@@ -219,7 +225,7 @@ export function BatchStockInModal({ items, onClose, onSuccess }: BatchStockInMod
                             onFocus={e => e.target.select()}
                             onClick={e => (e.target as HTMLInputElement).select()}
                             onChange={e => updateRow(row.productId, 'unitCost', parseFloat(e.target.value) || 0)}
-                            className="w-20 px-2 py-1 text-right rounded-lg bg-surface-800 border border-surface-600/60 text-surface-100 text-xs sm:text-sm focus:border-primary-500 focus:outline-none"
+                            className="w-20 px-2 py-1 text-right rounded-lg bg-surface-800 border border-surface-600/60 text-surface-100 text-xs sm:text-sm font-bold tabular-nums focus:border-primary-500 focus:outline-none"
                           />
                         </td>
                         <td className="px-3 py-2 text-right text-xs sm:text-sm font-semibold text-emerald-400">
@@ -235,7 +241,7 @@ export function BatchStockInModal({ items, onClose, onSuccess }: BatchStockInMod
 
           {/* Bottom Summary & Notes */}
           <div className="flex-shrink-0 space-y-3">
-            <div className="p-3 rounded-xl bg-surface-900/80 border border-surface-700/60 flex items-center justify-between text-xs sm:text-sm">
+            <div className="p-3 rounded-xl bg-surface-900/80 border border-surface-800/60 flex items-center justify-between text-xs sm:text-sm">
               <div className="flex items-center gap-3">
                 <span className="text-surface-400">Total Items:</span>
                 <span className="font-bold text-surface-100">{summary.totalPcs} pcs ({summary.activeCount} products)</span>

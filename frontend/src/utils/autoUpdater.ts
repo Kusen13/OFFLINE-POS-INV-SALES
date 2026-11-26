@@ -16,7 +16,7 @@ let updatePromptShown = false;
  */
 export async function forceAppUpdate(): Promise<void> {
   // Show visual toast
-  showUpdateToast('⚡ Ina-apply ang bagong update... Mangyaring maghintay...');
+  showUpdateToast('Applying system update... Please wait...');
 
   try {
     if ('serviceWorker' in navigator) {
@@ -103,7 +103,9 @@ function showUpdateToast(message: string): void {
   toast.id = 'pos-update-toast';
   toast.className = 'fixed top-4 left-1/2 -translate-x-1/2 z-[99999] bg-gradient-to-r from-primary-600 to-indigo-600 text-white font-bold text-xs sm:text-sm px-5 py-3 rounded-2xl shadow-2xl flex items-center gap-3 animate-bounce border border-white/20';
   toast.innerHTML = `
-    <span class="animate-spin text-base">🔄</span>
+    <svg class="animate-spin w-4 h-4 text-white shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+    </svg>
     <span>${message}</span>
   `;
   document.body.appendChild(toast);
@@ -121,11 +123,16 @@ function renderUpdateBanner(): void {
   banner.className = 'fixed top-0 inset-x-0 z-[9999] bg-amber-500 text-slate-950 px-4 py-2 text-xs sm:text-sm font-extrabold flex items-center justify-between shadow-lg';
   banner.innerHTML = `
     <div class="flex items-center gap-2">
-      <span class="text-base">⚡</span>
-      <span>May bagong update sa system! Maaaring tapusin muna ang benta bago mag-update.</span>
+      <svg class="w-4 h-4 text-slate-950 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z" />
+      </svg>
+      <span>A new system update is available. You may complete current transactions before updating.</span>
     </div>
-    <button id="pos-update-now-btn" class="px-3 py-1 bg-slate-950 text-white rounded-lg text-xs font-bold hover:bg-slate-800 transition-colors cursor-pointer shadow-sm ml-2 shrink-0">
-      🔄 I-update Ngayon
+    <button id="pos-update-now-btn" class="px-3 py-1 bg-slate-950 text-white rounded-lg text-xs font-bold hover:bg-slate-800 transition-colors cursor-pointer shadow-sm ml-2 shrink-0 flex items-center gap-1.5">
+      <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+      </svg>
+      Update Now
     </button>
   `;
   document.body.appendChild(banner);

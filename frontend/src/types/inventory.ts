@@ -45,6 +45,7 @@ export interface StockReceipt {
 export interface Expense {
   id: number;
   category: string;
+  business_type?: string;
   description: string;
   amount: number;
   expense_date: string;

@@ -7,6 +7,8 @@ import {
   deleteSupplier,
 } from '../../db/supplierRepository';
 import type { Supplier, SupplierFormData } from '../../types/supplier';
+import { BusinessFilterRibbon } from '../../components/common/BusinessFilterRibbon';
+import { getAllBusinessDepartments } from '../../utils/businessStorage';
 
 // ============================================================
 // Suppliers Page
@@ -16,10 +18,21 @@ export function SuppliersPage() {
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
+  const [selectedBusiness, setSelectedBusiness] = useState<string>('all');
   const [editing, setEditing] = useState<Supplier | null>(null);
   const [showForm, setShowForm] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [toast, setToast] = useState<{ msg: string; type: 'success' | 'error' } | null>(null);
+
+  // Departments for dynamic business labeling
+  const [departments, setDepartments] = useState(() => getAllBusinessDepartments());
+  useEffect(() => {
+    const handleDeptChange = () => setDepartments(getAllBusinessDepartments());
+    window.addEventListener('pos_departments_updated', handleDeptChange);
+    return () => window.removeEventListener('pos_departments_updated', handleDeptChange);
+  }, []);
+
+  const deptMap = useMemo(() => new Map(departments.map(d => [d.id, d])), [departments]);
 
   const showToast = useCallback((msg: string, type: 'success' | 'error' = 'success') => {
     setToast({ msg, type });
@@ -32,7 +45,7 @@ export function SuppliersPage() {
       const data = await getAllSuppliers();
       setSuppliers(data);
     } catch {
-      showToast('Hindi ma-load ang suppliers.', 'error');
+      showToast('Failed to load suppliers.', 'error');
     } finally {
       setLoading(false);
     }
@@ -40,38 +53,54 @@ export function SuppliersPage() {
 
   useEffect(() => { load(); }, [load]);
 
+  // Business badge counts
+  const businessCounts = useMemo(() => {
+    const counts: Record<string, number> = { all: suppliers.length };
+    suppliers.forEach(s => {
+      const bt = s.business_type || 'all';
+      counts[bt] = (counts[bt] || 0) + 1;
+    });
+    return counts;
+  }, [suppliers]);
+
   const filtered = useMemo(() =>
-    suppliers.filter(s =>
-      s.name.toLowerCase().includes(search.toLowerCase()) ||
-      s.contact_person.toLowerCase().includes(search.toLowerCase()) ||
-      s.phone.includes(search)
-    ),
-    [suppliers, search]
+    suppliers.filter(s => {
+      if (selectedBusiness !== 'all') {
+        const sBiz = s.business_type || 'all';
+        if (sBiz !== 'all' && sBiz !== selectedBusiness) return false;
+      }
+      return (
+        s.name.toLowerCase().includes(search.toLowerCase()) ||
+        s.contact_person.toLowerCase().includes(search.toLowerCase()) ||
+        s.phone.includes(search)
+      );
+    }),
+    [suppliers, search, selectedBusiness]
   );
 
-  const activeCount = useMemo(() => suppliers.filter(s => s.is_active).length, [suppliers]);
+  const activeCount = useMemo(() => filtered.filter(s => s.is_active).length, [filtered]);
 
   const handleSave = async (data: SupplierFormData) => {
     try {
       if (editing) {
         await updateSupplier(editing.id, data);
-        showToast(`✅ Na-update si "${data.name}"!`);
+        showToast(`Updated supplier "${data.name}"!`);
       } else {
         await createSupplier(data);
-        showToast(`✅ Naidagdag si "${data.name}"!`);
+        showToast(`Added supplier "${data.name}"!`);
       }
       await load();
       setShowForm(false);
       setEditing(null);
     } catch {
-      showToast('Save failed. Subukan ulit.', 'error');
+      showToast('Save failed. Please try again.', 'error');
     }
   };
 
   const handleDelete = async (id: string) => {
     try {
       await deleteSupplier(id);
-      showToast('🗑️ Natanggal na ang supplier.');
+      showToast('Supplier deleted successfully.');
       setDeletingId(null);
       await load();
     } catch {
@@ -96,7 +125,10 @@ export function SuppliersPage() {
       {/* ── ROW 1: Title + Add Supplier ── */}
       <div className="flex-shrink-0 flex items-center justify-between gap-1.5 flex-nowrap">
         <span className="text-sm font-bold text-surface-100 whitespace-nowrap shrink-0 flex items-center gap-1.5">
-          <span>🏪</span> Suppliers Directory
+          <svg className="w-4 h-4 text-primary-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4" />
+          </svg>
+          <span>Suppliers Directory</span>
         </span>
         <button
           onClick={openNew}
@@ -107,6 +139,15 @@ export function SuppliersPage() {
           </svg>
           + Add Supplier
         </button>
+      </div>
+
+      {/* Business Department Filter Ribbon */}
+      <div className="flex-shrink-0">
+        <BusinessFilterRibbon
+          selectedBusiness={selectedBusiness}
+          onSelectBusiness={setSelectedBusiness}
+          counts={businessCounts}
+        />
       </div>
 
       {/* ── ROW 2: Search + KPI Ribbon ── */}
@@ -120,42 +161,46 @@ export function SuppliersPage() {
             value={search}
             onChange={e => setSearch(e.target.value)}
             placeholder="Search suppliers..."
-            className="w-full h-7 pl-7 pr-3 text-[11px] rounded-lg bg-surface-900 border border-surface-700/60 text-surface-100 placeholder-surface-500 focus:outline-none focus:border-primary-500"
+            className="w-full h-7 pl-7 pr-3 text-[11px] rounded-lg bg-surface-900/80 border border-surface-800/50 text-surface-100 placeholder-surface-500 focus:outline-none focus:border-primary-500"
           />
         </div>
-        <span className="h-7 px-2 rounded-lg bg-surface-800/70 border border-surface-700/40 flex items-center gap-1 text-[10px] font-bold shrink-0">
+        <span className="h-7 px-2 rounded-lg bg-surface-850/70 border border-surface-800/40 flex items-center gap-1 text-[10px] font-bold shrink-0">
           <span className="text-surface-400">Total</span>
-          <span className="text-surface-100">{suppliers.length}</span>
+          <span className="text-surface-100">{filtered.length}</span>
         </span>
-        <span className="h-7 px-2 rounded-lg bg-surface-800/70 border border-surface-700/40 flex items-center gap-1 text-[10px] font-bold shrink-0">
+        <span className="h-7 px-2 rounded-lg bg-surface-850/70 border border-surface-800/40 flex items-center gap-1 text-[10px] font-bold shrink-0">
           <span className="text-surface-400">Active</span>
           <span className="text-emerald-400">{activeCount}</span>
         </span>
-        <span className="h-7 px-2 rounded-lg bg-surface-800/70 border border-surface-700/40 flex items-center gap-1 text-[10px] font-bold shrink-0 hidden sm:flex">
+        <span className="h-7 px-2 rounded-lg bg-surface-850/70 border border-surface-800/40 flex items-center gap-1 text-[10px] font-bold shrink-0 hidden sm:flex">
           <span className="text-surface-400">Inactive</span>
-          <span className="text-surface-400">{suppliers.length - activeCount}</span>
+          <span className="text-surface-400">{filtered.length - activeCount}</span>
         </span>
       </div>
 
       {/* Main Table Container */}
-      <div className="flex-1 min-h-0 bg-surface-800/50 rounded-xl border border-surface-700/50 flex flex-col overflow-hidden shadow-sm">
+      <div className="flex-1 min-h-0 bg-surface-850/60 rounded-xl border border-surface-800/40 flex flex-col overflow-hidden shadow-xs">
         {/* Content Container */}
         <div className="flex-1 min-h-0 overflow-y-auto overflow-x-auto">
           {loading ? (
             <div className="flex-1 min-h-0 flex items-center justify-center py-16">
               <div className="flex flex-col items-center gap-2">
                 <div className="w-8 h-8 border-3 border-primary-500/30 border-t-primary-500 rounded-full animate-spin" />
-                <p className="text-xs text-surface-400">Kinukuha ang talaan ng mga supplier...</p>
+                <p className="text-xs text-surface-400">Loading supplier records...</p>
               </div>
             </div>
           ) : filtered.length === 0 ? (
             <div className="flex-1 min-h-0 flex flex-col items-center justify-center py-12 text-center">
-              <span className="text-3xl mb-2 block">🏪</span>
+              <div className="w-12 h-12 rounded-2xl bg-surface-800/80 border border-surface-700/60 flex items-center justify-center text-surface-400 mb-2 shadow-xs">
+                <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4" />
+                </svg>
+              </div>
               <p className="text-surface-300 font-medium text-xs sm:text-sm">
-                {search ? 'Walang nahanap na supplier' : 'Wala pang suppliers'}
+                {search ? 'No matching suppliers found' : 'No suppliers registered'}
               </p>
               <p className="text-surface-500 text-[11px] mt-0.5 mb-3">
-                {search ? 'Subukan ang ibang keyword' : 'Mag-add ng supplier upang magamit sa BBQ Re-order'}
+                {search ? 'Try using a different keyword or reset business filter' : 'Add suppliers to organize product sourcing and reorders'}
               </p>
               {!search && (
                 <button
@@ -167,10 +212,11 @@ export function SuppliersPage() {
               )}
             </div>
           ) : (
-            <table className="w-full text-left border-collapse min-w-[650px] whitespace-nowrap">
-              <thead className="sticky top-0 bg-surface-900/95 border-b border-surface-700/60 z-10 backdrop-blur-xs shadow-xs">
+            <table className="w-full text-left border-collapse min-w-[700px] whitespace-nowrap">
+              <thead className="sticky top-0 bg-surface-900/95 border-b border-surface-800/60 z-10 backdrop-blur-xs shadow-xs">
                 <tr>
                   <th className="px-3 py-2 text-[11px] font-bold text-surface-400 uppercase whitespace-nowrap">Supplier Name</th>
+                  <th className="px-3 py-2 text-[11px] font-bold text-surface-400 uppercase whitespace-nowrap">Department</th>
                   <th className="px-3 py-2 text-[11px] font-bold text-surface-400 uppercase whitespace-nowrap hidden sm:table-cell">Contact Person</th>
                   <th className="px-3 py-2 text-[11px] font-bold text-surface-400 uppercase whitespace-nowrap">Phone</th>
                   <th className="px-3 py-2 text-[11px] font-bold text-surface-400 uppercase whitespace-nowrap hidden md:table-cell">Address</th>
@@ -179,68 +225,83 @@ export function SuppliersPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-surface-700/30">
-                {filtered.map(s => (
-                  <tr key={s.id} className="hover:bg-surface-700/20 transition-colors">
-                    <td className="px-3 py-2 text-xs font-semibold text-surface-100 whitespace-nowrap">
-                      <div className="flex items-center gap-1.5">
-                        <span>🏪</span>
-                        <span>{s.name}</span>
-                      </div>
-                      {s.notes && <p className="text-[10px] text-surface-500 truncate max-w-xs">{s.notes}</p>}
-                    </td>
-                    <td className="px-3 py-2 text-xs text-surface-300 whitespace-nowrap hidden sm:table-cell">
-                      {s.contact_person || '—'}
-                    </td>
-                    <td className="px-3 py-2 text-xs text-surface-300 whitespace-nowrap">
-                      {s.phone ? (
-                        <a href={`tel:${s.phone}`} className="hover:text-primary-400 text-primary-300 transition-colors">
-                          {s.phone}
-                        </a>
-                      ) : (
-                        '—'
-                      )}
-                    </td>
-                    <td className="px-3 py-2 text-xs text-surface-400 whitespace-nowrap hidden md:table-cell">
-                      {s.address || '—'}
-                    </td>
-                    <td className="px-3 py-2 text-xs text-center whitespace-nowrap">
-                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
-                        s.is_active
-                          ? 'bg-emerald-500/20 text-emerald-400 border-emerald-500/30'
-                          : 'bg-surface-700 text-surface-400 border-surface-600'
-                      }`}>
-                        {s.is_active ? 'Active' : 'Inactive'}
-                      </span>
-                    </td>
-                    <td className="px-3 py-2 text-xs text-right whitespace-nowrap">
-                      <div className="flex items-center justify-end gap-1">
-                        <button
-                          onClick={() => openEdit(s)}
-                          className="px-2 py-1 rounded bg-surface-700 hover:bg-surface-600 text-surface-200 text-xs font-semibold transition-colors cursor-pointer"
-                          title="Edit"
-                        >
-                          ✏️ Edit
-                        </button>
-                        <button
-                          onClick={() => setDeletingId(s.id)}
-                          className="px-2 py-1 rounded bg-danger-500/10 hover:bg-danger-500/20 text-danger-400 text-xs font-semibold transition-colors cursor-pointer border border-danger-500/20"
-                          title="Delete"
-                        >
-                          🗑️
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
+                {filtered.map(s => {
+                  const dept = deptMap.get(s.business_type || 'all');
+                  return (
+                    <tr key={s.id} className="hover:bg-surface-700/20 transition-colors">
+                      <td className="px-3 py-2 text-xs font-semibold text-surface-100 whitespace-nowrap">
+                        <div className="flex items-center gap-1.5">
+                          <svg className="w-3.5 h-3.5 text-surface-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4" />
+                          </svg>
+                          <span>{s.name}</span>
+                        </div>
+                        {s.notes && <p className="text-[10px] text-surface-500 truncate max-w-xs">{s.notes}</p>}
+                      </td>
+                      <td className="px-3 py-2 text-xs whitespace-nowrap">
+                        <span className="text-[10px] px-2 py-0.5 rounded bg-surface-800 text-surface-300 border border-surface-800/60 font-semibold whitespace-nowrap">
+                          {dept ? dept.name : 'All Businesses'}
+                        </span>
+                      </td>
+                      <td className="px-3 py-2 text-xs text-surface-300 whitespace-nowrap hidden sm:table-cell">
+                        {s.contact_person || '—'}
+                      </td>
+                      <td className="px-3 py-2 text-xs text-surface-300 whitespace-nowrap">
+                        {s.phone ? (
+                          <a href={`tel:${s.phone}`} className="hover:text-primary-400 text-primary-300 transition-colors">
+                            {s.phone}
+                          </a>
+                        ) : (
+                          '—'
+                        )}
+                      </td>
+                      <td className="px-3 py-2 text-xs text-surface-400 whitespace-nowrap hidden md:table-cell">
+                        {s.address || '—'}
+                      </td>
+                      <td className="px-3 py-2 text-xs text-center whitespace-nowrap">
+                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                          s.is_active
+                            ? 'bg-emerald-500/20 text-emerald-400 border-emerald-500/30'
+                            : 'bg-surface-700 text-surface-400 border-surface-600'
+                        }`}>
+                          {s.is_active ? 'Active' : 'Inactive'}
+                        </span>
+                      </td>
+                      <td className="px-3 py-2 text-xs text-right whitespace-nowrap">
+                        <div className="flex items-center justify-end gap-1">
+                          <button
+                            onClick={() => openEdit(s)}
+                            className="px-2 py-1 rounded bg-surface-700 hover:bg-surface-600 text-surface-200 text-xs font-semibold transition-colors cursor-pointer flex items-center gap-1"
+                            title="Edit"
+                          >
+                            <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
+                            </svg>
+                            <span>Edit</span>
+                          </button>
+                          <button
+                            onClick={() => setDeletingId(s.id)}
+                            className="p-1 rounded bg-danger-500/10 hover:bg-danger-500/20 text-danger-400 text-xs font-semibold transition-colors cursor-pointer border border-danger-500/20"
+                            title="Delete"
+                          >
+                            <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                            </svg>
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           )}
         </div>
 
         {/* Pinned Bottom Summary Footer */}
-        <div className="flex-shrink-0 px-3 py-2 bg-surface-900/90 border-t border-surface-700/60 flex items-center justify-between text-xs text-surface-400">
-          <span>Kabuuang mga supplier: <strong className="text-surface-100">{filtered.length}</strong></span>
-          <span className="text-[11px] text-surface-500 hidden sm:inline">Puwede i-filter sa BBQ Re-order sheet</span>
+        <div className="flex-shrink-0 px-3 py-2 bg-surface-900/90 border-t border-surface-800/60 flex items-center justify-between text-xs text-surface-400">
+          <span>Total suppliers: <strong className="text-surface-100">{filtered.length}</strong></span>
+          <span className="text-[11px] text-surface-500 hidden sm:inline">Active suppliers appear in inventory reorder suggestions</span>
         </div>
       </div>
 
@@ -248,6 +309,8 @@ export function SuppliersPage() {
       {showForm && (
         <SupplierFormModal
           supplier={editing}
+          initialBusiness={selectedBusiness}
+          departments={departments}
           onSave={handleSave}
           onClose={() => { setShowForm(false); setEditing(null); }}
         />
@@ -258,24 +321,24 @@ export function SuppliersPage() {
         const target = suppliers.find(s => s.id === deletingId);
         return createPortal(
           <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
-            <div className="bg-surface-800 rounded-2xl p-6 max-w-sm w-full border border-surface-700 shadow-2xl animate-fade-in">
-              <h3 className="text-base font-bold text-surface-100 mb-1">Tanggalin ang Supplier?</h3>
+            <div className="bg-surface-800 rounded-2xl p-6 max-w-sm w-full border border-surface-800/80 shadow-2xl animate-fade-in">
+              <h3 className="text-base font-bold text-surface-100 mb-1">Delete Supplier?</h3>
               <p className="text-sm text-surface-400 mb-5">
-                Sigurado ka bang gusto mong tanggalin si <strong className="text-surface-200">"{target?.name}"</strong>?
-                Hindi na ito mababawi.
+                Are you sure you want to delete <strong className="text-surface-200">"{target?.name}"</strong>?
+                This action cannot be undone.
               </p>
               <div className="flex gap-3">
                 <button
                   onClick={() => setDeletingId(null)}
                   className="flex-1 px-4 py-2.5 rounded-xl bg-surface-700 text-surface-200 text-sm font-medium hover:bg-surface-600 cursor-pointer transition-colors"
                 >
-                  Kanselahin
+                  Cancel
                 </button>
                 <button
                   onClick={() => handleDelete(deletingId)}
                   className="flex-1 px-4 py-2.5 rounded-xl bg-danger-600 text-white text-sm font-semibold hover:bg-danger-500 cursor-pointer transition-colors"
                 >
-                  🗑️ I-delete
+                  Delete
                 </button>
               </div>
             </div>
@@ -292,8 +355,10 @@ export function SuppliersPage() {
 // Supplier Form Modal
 // ============================================================
 
-function SupplierFormModal({ supplier, onSave, onClose }: {
+function SupplierFormModal({ supplier, initialBusiness, departments, onSave, onClose }: {
   supplier: Supplier | null;
+  initialBusiness: string;
+  departments: Array<{ id: string; name: string; icon: string }>;
   onSave: (data: SupplierFormData) => Promise<void>;
   onClose: () => void;
 }) {
@@ -304,6 +369,7 @@ function SupplierFormModal({ supplier, onSave, onClose }: {
     address: supplier?.address ?? '',
     email: supplier?.email ?? '',
     notes: supplier?.notes ?? '',
+    business_type: supplier?.business_type ?? (initialBusiness !== 'all' ? initialBusiness : 'all'),
     is_active: supplier?.is_active ?? true,
   });
   const [saving, setSaving] = useState(false);
@@ -315,7 +381,7 @@ function SupplierFormModal({ supplier, onSave, onClose }: {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!form.name.trim()) { setError('Pangalan ng supplier ay required.'); return; }
+    if (!form.name.trim()) { setError('Supplier name is required.'); return; }
     setSaving(true);
     setError(null);
     try {
@@ -329,14 +395,14 @@ function SupplierFormModal({ supplier, onSave, onClose }: {
 
   return createPortal(
     <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/60 backdrop-blur-sm">
-      <div className="bg-surface-800 rounded-2xl p-5 sm:p-6 max-w-lg w-full border border-surface-700 shadow-2xl animate-fade-in max-h-[90dvh] overflow-y-auto">
+      <div className="bg-surface-800 rounded-2xl p-5 sm:p-6 max-w-lg w-full border border-surface-800/80 shadow-2xl animate-fade-in max-h-[90dvh] overflow-y-auto">
         {/* Header */}
         <div className="flex items-center justify-between mb-5">
           <div>
             <h3 className="text-lg font-bold text-surface-100">
-              {supplier ? '✏️ I-edit ang Supplier' : '➕ Bagong Supplier'}
+              {supplier ? 'Edit Supplier' : 'Add New Supplier'}
             </h3>
-            <p className="text-xs text-surface-400 mt-0.5">Punan ang mga detalye ng supplier / reseller</p>
+            <p className="text-xs text-surface-400 mt-0.5">Fill in the supplier, distributor, or vendor details</p>
           </div>
           <button onClick={onClose} className="p-1 rounded-lg text-surface-400 hover:text-surface-200 hover:bg-surface-700 cursor-pointer">
             <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -353,22 +419,40 @@ function SupplierFormModal({ supplier, onSave, onClose }: {
           {/* Name */}
           <div>
             <label className="block text-xs font-semibold text-surface-300 mb-1">
-              Pangalan ng Supplier <span className="text-danger-400">*</span>
+              Supplier Name <span className="text-danger-400">*</span>
             </label>
             <input
               type="text"
               value={form.name}
               onChange={e => setField('name', e.target.value)}
               className="form-input"
-              placeholder="e.g. BBQ Supplier, Ate Rosa - Palengke"
+              placeholder="e.g. San Miguel Foods, BBQ Sticks Wholesale, Ate Rosa Meat"
               required
             />
+          </div>
+
+          {/* Business Department */}
+          <div>
+            <label className="block text-xs font-semibold text-surface-300 mb-1">
+              Business Department
+            </label>
+            <select
+              value={form.business_type ?? 'all'}
+              onChange={e => setField('business_type', e.target.value)}
+              className="form-input"
+            >
+              <option value="all">All Businesses (General Supplier)</option>
+              {departments.map(d => (
+                <option key={d.id} value={d.id}>{d.name}</option>
+              ))}
+            </select>
+            <span className="text-[10px] text-surface-500 mt-1 block">Scope supplier to a specific business department or store-wide</span>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {/* Contact Person */}
             <div>
-              <label className="block text-xs font-semibold text-surface-300 mb-1">Pangalan ng Contact</label>
+              <label className="block text-xs font-semibold text-surface-300 mb-1">Contact Person</label>
               <input
                 type="text"
                 value={form.contact_person}
@@ -417,13 +501,13 @@ function SupplierFormModal({ supplier, onSave, onClose }: {
 
           {/* Notes */}
           <div>
-            <label className="block text-xs font-semibold text-surface-300 mb-1">Notes / Tala</label>
+            <label className="block text-xs font-semibold text-surface-300 mb-1">Notes / Terms</label>
             <textarea
               value={form.notes ?? ''}
               onChange={e => setField('notes', e.target.value)}
               className="form-input"
               rows={2}
-              placeholder="e.g. Every morning, 7am delivery. Bayad linggu-linggo."
+              placeholder="e.g. Every morning 7am delivery. Payment weekly on Friday."
             />
           </div>
 
@@ -435,7 +519,7 @@ function SupplierFormModal({ supplier, onSave, onClose }: {
               onChange={e => setField('is_active', e.target.checked)}
               className="w-4 h-4 rounded bg-surface-700 border-surface-600 text-primary-600 focus:ring-primary-500/50"
             />
-            <span className="text-sm text-surface-200">Active (visible sa Re-order filter)</span>
+            <span className="text-sm text-surface-200">Active (visible in Reorder suggestions)</span>
           </label>
 
           {/* Actions */}
@@ -445,14 +529,14 @@ function SupplierFormModal({ supplier, onSave, onClose }: {
               onClick={onClose}
               className="flex-1 px-4 py-2.5 rounded-xl bg-surface-700 text-surface-200 text-sm font-medium hover:bg-surface-600 transition-colors cursor-pointer"
             >
-              Kanselahin
+              Cancel
             </button>
             <button
               type="submit"
               disabled={saving}
               className="flex-1 px-4 py-2.5 rounded-xl bg-primary-600 text-white text-sm font-semibold hover:bg-primary-500 disabled:opacity-50 transition-colors cursor-pointer shadow-lg shadow-primary-600/20"
             >
-              {saving ? 'Sine-save...' : supplier ? '✅ I-update' : '✅ I-save'}
+              {saving ? 'Saving...' : supplier ? 'Save Changes' : 'Create Supplier'}
             </button>
           </div>
         </form>

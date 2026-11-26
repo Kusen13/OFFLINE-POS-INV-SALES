@@ -12,12 +12,16 @@ import {
 import { getAllSuppliers } from '../../db/supplierRepository';
 import { formatCurrency } from '../../utils/currency';
 import type { Product, Category, BusinessType } from '../../types/product';
-import { getCategoryIcon } from '../../types/product';
+import { ProductImage } from '../../components/common/ProductImage';
 import { getAllBusinessDepartments } from '../../utils/businessStorage';
 import type { BusinessDepartment } from '../../types/product';
 import type { Supplier } from '../../types/supplier';
 import { getAllCategories } from '../../db/productRepository';
 import { type RicePackagingFilter, RICE_PACKAGING_OPTIONS, matchRicePackaging } from '../../utils/ricePackaging';
+import { calculateEquivalentWeight } from '../../utils/variantInventory';
+import { BusinessFilterRibbon } from '../../components/common/BusinessFilterRibbon';
+import { useAuthStore } from '../../features/security/authStore';
+import { StockTakeModal } from '../../components/inventory/StockTakeModal';
 
 export function InventoryPage() {
   const [products, setProducts] = useState<Product[]>([]);
@@ -43,7 +47,12 @@ export function InventoryPage() {
   const [showBatchStockIn, setShowBatchStockIn] = useState(false);
   const [showWasteModal, setShowWasteModal] = useState(false);
   const [showRepackModal, setShowRepackModal] = useState(false);
+  const [showStockTakeModal, setShowStockTakeModal] = useState(false);
   const [selectedProductForAction, setSelectedProductForAction] = useState<Product | null>(null);
+
+  const riceTotals = useMemo(() => {
+    return calculateEquivalentWeight(products.filter(p => p.business_type === 'rice' || p.category_name?.toLowerCase().includes('bigas')));
+  }, [products]);
   const [showHistoryModal, setShowHistoryModal] = useState(false);
   const [historyLogs, setHistoryLogs] = useState<StockMovementRecord[]>([]);
 
@@ -118,12 +127,12 @@ export function InventoryPage() {
     const step = isWeight ? (delta > 0 ? 0.1 : -0.1) : delta;
     try {
       const type = delta > 0 ? 'STOCK_IN' : 'ADJUSTMENT';
-      const reason = delta > 0 ? 'Mabilisang Dagdag' : 'Mabilisang Bawas';
+      const reason = delta > 0 ? 'Quick Stock Addition' : 'Quick Stock Reduction';
       await adjustProductStock(p.id, step, type, reason);
       await reload();
-      showToast(`${delta > 0 ? '➕ Dinagdagan' : '➖ Binawasan'} ang stock ng ${p.name}`);
+      showToast(`${delta > 0 ? 'Added stock to' : 'Reduced stock for'} ${p.name}`);
     } catch {
-      showToast('⚠️ Hindi ma-update ang stock');
+      showToast('Failed to update stock');
     } finally {
       setUpdatingId(null);
     }
@@ -134,11 +143,11 @@ export function InventoryPage() {
     const val = Math.max(0, isWeight ? parseFloat(rawVal) || 0 : parseInt(rawVal, 10) || 0);
     if (val === p.current_stock) return;
     try {
-      await setProductStock(p.id, val, 'Physical count update sa Inventory');
+      await setProductStock(p.id, val, 'Physical count adjustment');
       await reload();
-      showToast(`🔄 Na-update ang stock ng ${p.name} sa ${val}`);
+      showToast(`Stock for ${p.name} updated to ${val}`);
     } catch {
-      showToast('⚠️ Hindi ma-save ang bilang ng stock');
+      showToast('Failed to save stock count');
     }
   };
 
@@ -237,37 +246,23 @@ export function InventoryPage() {
       {/* Toast Notification */}
       {toast && (
         <div className="fixed top-4 right-4 z-[100] px-4 py-2.5 rounded-xl bg-surface-900 border border-emerald-500/50 text-emerald-300 text-xs sm:text-sm font-semibold shadow-2xl animate-fade-in flex items-center gap-2">
-          <span>✅</span>
+          <svg className="w-3.5 h-3.5 text-emerald-400" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" /></svg>
           <span>{toast}</span>
         </div>
       )}
 
-      {/* ── ROW 1: Title + Category + Status Pills + Action Buttons ── */}
-      <div className="flex-shrink-0 flex items-center justify-between gap-1.5 flex-nowrap overflow-x-auto no-scrollbar">
-        <div className="flex items-center gap-1.5 shrink-0">
-          <span className="text-sm font-bold text-surface-100 whitespace-nowrap shrink-0 flex items-center gap-1">
-            <span>📦</span> Inventory
+      {/* ── ROW 1: Title + Inlined Status Pills + Action Buttons ── */}
+      <div className="flex-shrink-0 flex items-center justify-between gap-1.5 flex-wrap">
+        <div className="flex items-center gap-2 shrink-0">
+          <span className="text-sm font-bold text-surface-100 whitespace-nowrap shrink-0 flex items-center gap-1.5">
+            <svg className="w-4 h-4 text-primary-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4" />
+            </svg>
+            Inventory & Stock
           </span>
 
-          {/* Category Dropdown Select */}
-          <select
-            value={categoryFilter ?? ''}
-            onChange={e => setCategoryFilter(e.target.value ? Number(e.target.value) : null)}
-            className="h-7 px-2 rounded-lg bg-surface-900 border border-surface-700/60 text-surface-200 text-[11px] font-semibold focus:outline-none focus:border-primary-500 cursor-pointer shrink-0 max-w-[140px] sm:max-w-[180px] truncate"
-          >
-            {displayCategories.length > 1 && <option value="">🏷️ Lahat ng {departments.find(d => d.id === businessFilter)?.label || ''} Kategorya</option>}
-            {displayCategories.map(cat => {
-              const count = products.filter(p => p.category_id === cat.id).length;
-              return (
-                <option key={cat.id} value={cat.id}>
-                  {getCategoryIcon(cat.name)} {cat.name} ({count})
-                </option>
-              );
-            })}
-          </select>
-
           {/* Status Filter Pills */}
-          <div className="flex items-center bg-surface-900 border border-surface-700/60 rounded-lg p-0.5 shrink-0">
+          <div className="flex items-center bg-surface-900 border border-surface-800/60 rounded-lg p-0.5 shrink-0">
             <button
               type="button"
               onClick={() => setStatusFilter('all')}
@@ -302,11 +297,10 @@ export function InventoryPage() {
           <button
             type="button"
             onClick={() => setShowRepackModal(true)}
-            className="h-7 px-2 rounded-lg bg-amber-950/40 hover:bg-amber-900/50 text-amber-300 text-[11px] font-semibold border border-amber-800/60 transition-colors cursor-pointer shadow-xs whitespace-nowrap shrink-0 flex items-center gap-1"
-            title="Buwagin ang bulto, kahon, tray, o sako papuntang tingi / retail"
+            className="h-7 px-2.5 rounded-lg bg-surface-800 hover:bg-surface-750 text-surface-200 text-[11px] font-medium border border-surface-700 transition-colors cursor-pointer shadow-xs whitespace-nowrap shrink-0 flex items-center gap-1"
+            title="Break down bulk sacks, boxes, or crates into retail portions"
           >
-            <span>📦</span>
-            <span className="hidden sm:inline">Repack</span>
+            <span>Repack</span>
           </button>
 
           <button
@@ -315,28 +309,35 @@ export function InventoryPage() {
               setSelectedProductForAction(null);
               setShowWasteModal(true);
             }}
-            className="h-7 px-2 rounded-lg bg-rose-950/40 hover:bg-rose-900/50 text-rose-300 text-[11px] font-semibold border border-rose-800/60 transition-colors cursor-pointer shadow-xs whitespace-nowrap shrink-0 flex items-center gap-1"
-            title="Itala ang nasira, napaso, o itinapong items"
+            className="h-7 px-2.5 rounded-lg bg-rose-950/30 hover:bg-rose-900/40 text-rose-300 text-[11px] font-medium border border-rose-800/40 transition-colors cursor-pointer shadow-xs whitespace-nowrap shrink-0 flex items-center gap-1"
+            title="Record damaged, expired, or spoiled inventory"
           >
-            <span>⚠️</span>
-            <span className="hidden sm:inline">Spoilage</span>
+            <span>Spoilage</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setShowStockTakeModal(true)}
+            className="h-7 px-2.5 rounded-lg bg-surface-800 hover:bg-surface-750 text-surface-200 text-[11px] font-medium border border-surface-700 transition-colors cursor-pointer shadow-xs whitespace-nowrap shrink-0 flex items-center gap-1"
+            title="Perform physical count cycle audit and reconcile variances"
+          >
+            <span>Stock Take</span>
           </button>
 
           <button
             type="button"
             onClick={() => setShowHistoryModal(true)}
-            className="h-7 px-2 rounded-lg bg-surface-800 hover:bg-surface-700 text-surface-300 text-[11px] font-semibold border border-surface-700/60 transition-colors cursor-pointer shadow-xs whitespace-nowrap shrink-0 flex items-center gap-1"
-            title="Tingnan ang talaan ng lahat ng inventory movements"
+            className="h-7 px-2.5 rounded-lg bg-surface-800 hover:bg-surface-750 text-surface-300 text-[11px] font-medium border border-surface-700 transition-colors cursor-pointer shadow-xs whitespace-nowrap shrink-0 flex items-center gap-1"
+            title="View complete audit log of all inventory movements"
           >
-            <span>📜</span>
-            <span className="hidden sm:inline">Logs</span>
+            <span>Logs</span>
           </button>
 
           <button
             type="button"
             onClick={() => setShowBatchStockIn(true)}
-            className="h-7 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold shadow-xs transition-all cursor-pointer whitespace-nowrap shrink-0 flex items-center gap-1"
-            title="Magdagdag ng delivery stocks para sa mga paninda"
+            className="h-7 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-semibold shadow-xs transition-all cursor-pointer whitespace-nowrap shrink-0 flex items-center gap-1"
+            title="Record new delivery stocks for catalog items"
           >
             <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
@@ -346,36 +347,18 @@ export function InventoryPage() {
         </div>
       </div>
 
-      {/* ── BUSINESS DEPARTMENTS SELECTOR RIBBON ── */}
-      <div className="flex-shrink-0 flex items-center gap-1.5 py-1 flex-nowrap overflow-x-auto no-scrollbar">
-        {departments.map(dept => {
-          const count = products.filter(p => {
-            const cat = categories.find(c => c.id === p.category_id);
-            return (p.business_type || cat?.business_type || 'groceries') === dept.id;
-          }).length;
-          const isSelected = businessFilter === dept.id;
-          return (
-            <button
-              key={dept.id}
-              type="button"
-              onClick={() => { setBusinessFilter(dept.id); setCategoryFilter(null); setRicePackagingFilter('all'); }}
-              className={`h-7 px-3 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer border ${
-                isSelected
-                  ? `${dept.activeColor} shadow-md`
-                  : 'bg-surface-800/80 text-surface-300 border-surface-700/60 hover:bg-surface-700/70 hover:text-white'
-              }`}
-            >
-              <span>{dept.icon}</span>
-              <span>{dept.label}</span>
-              <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-bold ${isSelected ? 'bg-black/25 text-white' : 'bg-surface-700 text-surface-400'}`}>
-                {count}
-              </span>
-            </button>
-          );
-        })}
-      </div>
+      {/* ── ROW 2: Standard Business Filter Ribbon ── */}
+      <BusinessFilterRibbon
+        selectedBusiness={businessFilter}
+        showAllOption={false}
+        onSelectBusiness={(deptId: string) => {
+          setBusinessFilter(deptId as any);
+          setCategoryFilter(null);
+          setRicePackagingFilter('all');
+        }}
+      />
 
-      {/* ── ROW 2: Search + Supplier Select + Packaging Select + KPI Ribbon (Single Line) ── */}
+      {/* ── ROW 3: Single Unified Search, Category Dropdown & Inlined Metrics Bar ── */}
       <div className="flex-shrink-0 flex items-center gap-1.5 flex-nowrap overflow-x-auto no-scrollbar">
         <div className="relative flex-1 min-w-[120px] max-w-xs">
           <svg className="absolute left-2 top-1/2 -translate-y-1/2 w-3 h-3 text-surface-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -386,16 +369,33 @@ export function InventoryPage() {
             value={search}
             onChange={e => setSearch(e.target.value)}
             placeholder="Search name or SKU..."
-            className="w-full h-7 pl-7 pr-3 text-[11px] rounded-lg bg-surface-900 border border-surface-700/60 text-surface-100 placeholder-surface-500 focus:outline-none focus:border-primary-500"
+            className="w-full h-7 pl-7 pr-3 text-[11px] rounded-lg bg-surface-900 border border-surface-800/60 text-surface-100 placeholder-surface-500 focus:outline-none focus:border-primary-500"
           />
         </div>
+
+        {/* Category Dropdown (Exact Match with ProductsPage!) */}
+        <select
+          value={categoryFilter ?? ''}
+          onChange={e => setCategoryFilter(e.target.value ? Number(e.target.value) : null)}
+          className="h-7 px-2 rounded-lg bg-surface-900 border border-surface-800/60 text-surface-200 text-[11px] font-semibold focus:outline-none focus:border-primary-500 cursor-pointer shrink-0 max-w-[140px] sm:max-w-[180px] truncate"
+        >
+          <option value="">All Categories ({departments.find(d => d.id === businessFilter)?.label || ''})</option>
+          {displayCategories.map(cat => {
+            const count = products.filter(p => p.category_id === cat.id).length;
+            return (
+              <option key={cat.id} value={cat.id}>
+                {cat.name} ({count})
+              </option>
+            );
+          })}
+        </select>
 
         <select
           value={supplierFilter}
           onChange={e => setSupplierFilter(e.target.value)}
-          className="h-7 px-2 rounded-lg bg-surface-900 border border-surface-700/60 text-surface-200 text-[11px] font-semibold focus:outline-none focus:border-primary-500 cursor-pointer shrink-0 max-w-[120px] sm:max-w-[150px] truncate"
+          className="h-7 px-2 rounded-lg bg-surface-900 border border-surface-800/60 text-surface-200 text-[11px] font-semibold focus:outline-none focus:border-primary-500 cursor-pointer shrink-0 max-w-[120px] sm:max-w-[150px] truncate"
         >
-          <option value="">🏪 All Suppliers</option>
+          <option value="">All Suppliers</option>
           {suppliers.map(s => (
             <option key={s.id} value={s.name}>
               {s.name}
@@ -405,33 +405,39 @@ export function InventoryPage() {
 
         {/* Bigasan (Rice) Packaging Filter Dropdown - Inlined */}
         {businessFilter === 'rice' && (
-          <select
-            value={ricePackagingFilter}
-            onChange={e => setRicePackagingFilter(e.target.value as RicePackagingFilter)}
-            className="h-7 px-2 rounded-lg bg-surface-900 border border-amber-600/60 text-amber-300 text-[11px] font-bold focus:outline-none focus:border-amber-500 cursor-pointer shrink-0 max-w-[125px] sm:max-w-[145px] truncate shadow-xs"
-            title="I-filter ayon sa Sukat / Packaging"
-          >
-            {RICE_PACKAGING_OPTIONS.map(opt => (
-              <option key={opt.key} value={opt.key}>
-                {opt.icon} {opt.label}
-              </option>
-            ))}
-          </select>
+          <>
+            <select
+              value={ricePackagingFilter}
+              onChange={e => setRicePackagingFilter(e.target.value as RicePackagingFilter)}
+              className="h-7 px-2 rounded-lg bg-surface-900 border border-amber-600/60 text-amber-300 text-[11px] font-bold focus:outline-none focus:border-amber-500 cursor-pointer shrink-0 max-w-[125px] sm:max-w-[145px] truncate shadow-xs"
+              title="Filter by packaging size"
+            >
+              {RICE_PACKAGING_OPTIONS.map(opt => (
+                <option key={opt.key} value={opt.key}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+            <span className="h-7 px-2.5 rounded-lg bg-amber-500/15 border border-amber-500/30 flex items-center gap-1.5 text-[10px] font-extrabold text-amber-300 shrink-0" title="Total Equivalent Rice Weight across all packs & sacks">
+              <span>{riceTotals.totalKg.toLocaleString()} kg</span>
+              <span className="text-amber-400/80 text-[9px] font-medium">({riceTotals.totalCavanes} Sacks)</span>
+            </span>
+          </>
         )}
 
-        <span className="h-7 px-2 rounded-lg bg-surface-800/70 border border-surface-700/40 flex items-center gap-1 text-[10px] font-bold shrink-0">
+        <span className="h-7 px-2 rounded-lg bg-surface-800/70 border border-surface-800/40 flex items-center gap-1 text-[10px] font-bold shrink-0">
           <span className="text-surface-400">SKUs</span>
           <span className="text-surface-100">{products.length}</span>
         </span>
-        <span className="h-7 px-2 rounded-lg bg-surface-800/70 border border-surface-700/40 flex items-center gap-1 text-[10px] font-bold shrink-0">
+        <span className="h-7 px-2 rounded-lg bg-surface-800/70 border border-surface-800/40 flex items-center gap-1 text-[10px] font-bold shrink-0">
           <span className="text-surface-400">Units</span>
           <span className="text-sky-300">{totalUnits}</span>
         </span>
-        <span className="h-7 px-2 rounded-lg bg-surface-800/70 border border-surface-700/40 flex items-center gap-1 text-[10px] font-bold shrink-0">
+        <span className="h-7 px-2 rounded-lg bg-surface-800/70 border border-surface-800/40 flex items-center gap-1 text-[10px] font-bold shrink-0">
           <span className="text-surface-400">Alerts</span>
           <span className={lowStockProducts.length > 0 ? 'text-amber-400' : 'text-surface-300'}>{lowStockProducts.length}</span>
         </span>
-        <span className="h-7 px-2 rounded-lg bg-surface-800/70 border border-surface-700/40 flex items-center gap-1 text-[10px] font-bold shrink-0 hidden sm:flex">
+        <span className="h-7 px-2 rounded-lg bg-surface-800/70 border border-surface-800/40 flex items-center gap-1 text-[10px] font-bold shrink-0 hidden sm:flex">
           <span className="text-surface-400">Valuation</span>
           <span className="text-emerald-400">{formatCurrency(totalInventoryValue)}</span>
         </span>
@@ -441,10 +447,14 @@ export function InventoryPage() {
       <div className="flex-1 min-h-0 bg-surface-800/50 rounded-xl border border-surface-700/50 flex flex-col overflow-hidden shadow-sm">
         {filteredProducts.length === 0 ? (
           <div className="flex-1 flex flex-col items-center justify-center py-16 text-center text-surface-400">
-            <span className="text-3xl mb-2">📦</span>
+            <div className="w-10 h-10 rounded-full bg-surface-800 text-surface-400 flex items-center justify-center mb-2">
+              <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4" />
+              </svg>
+            </div>
             <p className="text-sm font-semibold text-surface-200">No items found</p>
             <p className="text-xs text-surface-500 mt-0.5">
-              Walang nahanap na paninda. Subukan ang ibang filter o category.
+              No products found. Try adjusting your search or category filter.
             </p>
           </div>
         ) : (
@@ -490,18 +500,23 @@ export function InventoryPage() {
                     >
                       {/* Name & SKU */}
                       <td className="px-3.5 py-2.5 text-xs whitespace-nowrap">
-                        <div className="flex items-center gap-2">
-                          <span className="text-base shrink-0">{getCategoryIcon(p.category_name || '')}</span>
+                        <div className="flex items-center gap-2.5">
+                          <ProductImage
+                            src={p.image_path}
+                            alt={p.name}
+                            category={p.category_name}
+                            className="w-8 h-8 rounded-lg"
+                          />
                           <div>
                             <p className="font-bold text-surface-100 flex items-center gap-1.5">
                               <span>{p.name}</span>
                               <span className="text-[10px] font-normal text-surface-400">({unit})</span>
-                              {p.sell_by_weight && (
-                                <span className="text-[9px] px-1 py-0.5 rounded bg-sky-500/15 text-sky-400 border border-sky-500/30 font-bold">⚖️</span>
+                              {Boolean(p.sell_by_weight) && (
+                                <span className="text-[9px] px-1 py-0.5 rounded bg-sky-500/15 text-sky-400 border border-sky-500/30 font-bold">kg</span>
                               )}
                             </p>
                             <p className="text-[10px] font-mono text-surface-500 mt-0.5">
-                              {p.sku} • Puhunan: {formatCurrency(p.cost_price)}
+                              {p.sku} • Cost: {formatCurrency(p.cost_price)}
                             </p>
                           </div>
                         </div>
@@ -511,17 +526,17 @@ export function InventoryPage() {
                       <td className="px-3 py-2.5 text-xs whitespace-nowrap hidden lg:table-cell">
                         {p.supplier_name ? (
                           <span className="px-2 py-0.5 rounded-lg bg-surface-800 border border-surface-700/70 text-surface-300 font-medium text-[11px]">
-                            🏪 {p.supplier_name}
+                            {p.supplier_name}
                           </span>
                         ) : (
-                          <span className="text-surface-600 text-[11px] italic">Walang Supplier</span>
+                          <span className="text-surface-600 text-[11px] italic">No Supplier</span>
                         )}
                       </td>
 
                       {/* Target Par Stock */}
                       <td className="px-3 py-2.5 text-center text-xs whitespace-nowrap">
-                        <span className="px-2 py-0.5 rounded bg-surface-800 text-surface-300 font-bold font-mono">
-                          {par} {unit}
+                        <span className="px-2 py-0.5 rounded bg-surface-800 text-surface-300 font-bold font-mono tabular-nums">
+                          {(p as any).sell_by_weight || unit === 'kg' ? Number(par).toFixed(2) : par} {unit}
                         </span>
                       </td>
 
@@ -533,7 +548,7 @@ export function InventoryPage() {
                             onClick={() => handleQuickDelta(p, -1)}
                             disabled={updatingId === p.id || stock <= 0}
                             className="w-6 h-6 rounded-lg bg-surface-800 hover:bg-surface-700 disabled:opacity-30 text-surface-300 font-black text-xs flex items-center justify-center cursor-pointer transition-colors"
-                            title="Bawasan ng 1"
+                            title="Decrease by 1"
                           >
                             -
                           </button>
@@ -541,15 +556,16 @@ export function InventoryPage() {
                           <input
                             type="number"
                             min="0"
-                            step={(p as any).sell_by_weight ? '0.01' : '1'}
-                            value={stock}
+                            step={(p as any).sell_by_weight || unit === 'kg' ? '0.01' : '1'}
+                            value={(p as any).sell_by_weight || unit === 'kg' ? Number(stock).toFixed(2) : stock}
+                            placeholder={(p as any).sell_by_weight || unit === 'kg' ? '0.00' : '0'}
                             onFocus={e => e.target.select()}
                             onClick={e => (e.target as HTMLInputElement).select()}
                             onChange={e => handleDirectStockChange(p, e.target.value)}
-                            className={`w-14 text-center bg-transparent text-xs font-black focus:outline-none ${
+                            className={`w-16 sm:w-20 text-center px-1 rounded-md bg-surface-800/80 text-xs font-black tabular-nums focus:outline-none focus:ring-1 focus:ring-primary-500/50 ${
                               isOut ? 'text-rose-400 font-extrabold' : isLow ? 'text-amber-300' : 'text-emerald-300'
                             }`}
-                            title="I-type ang aktwal na bilang ayon sa physical audit"
+                            title="Enter physical stock count"
                           />
 
                           <button
@@ -557,7 +573,7 @@ export function InventoryPage() {
                             onClick={() => handleQuickDelta(p, 1)}
                             disabled={updatingId === p.id}
                             className="w-6 h-6 rounded-lg bg-surface-800 hover:bg-surface-700 disabled:opacity-30 text-surface-300 font-black text-xs flex items-center justify-center cursor-pointer transition-colors"
-                            title="Dagdag ng 1"
+                            title="Increase by 1"
                           >
                             +
                           </button>
@@ -567,16 +583,19 @@ export function InventoryPage() {
                       {/* Health Status Badge */}
                       <td className="px-3 py-2.5 text-center whitespace-nowrap">
                         {isOut ? (
-                          <span className="px-2 py-0.5 rounded-full bg-rose-500/20 text-rose-300 border border-rose-500/30 text-[10px] font-bold inline-flex items-center gap-1">
-                            🔴 Ubos na
+                          <span className="px-2 py-0.5 rounded-full bg-rose-500/10 text-rose-400 border border-rose-500/20 text-[10px] font-medium inline-flex items-center gap-1.5">
+                            <span className="w-1.5 h-1.5 rounded-full bg-rose-500" />
+                            Out of stock
                           </span>
                         ) : isLow ? (
-                          <span className="px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/30 text-[10px] font-bold inline-flex items-center gap-1">
-                            ⚠️ Low ({(p as any).sell_by_weight ? stock.toFixed(2) : stock} / {par} {unit})
+                          <span className="px-2 py-0.5 rounded-full bg-amber-500/10 text-amber-400 border border-amber-500/20 text-[10px] font-medium inline-flex items-center gap-1.5">
+                            <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
+                            Low ({(p as any).sell_by_weight ? stock.toFixed(2) : stock} / {par} {unit})
                           </span>
                         ) : (
-                          <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-[10px] font-bold inline-flex items-center gap-1">
-                            🟢 Sapat ({(p as any).sell_by_weight ? stock.toFixed(2) : stock} {unit})
+                          <span className="px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 text-[10px] font-medium inline-flex items-center gap-1.5">
+                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                            In stock ({(p as any).sell_by_weight ? stock.toFixed(2) : stock} {unit})
                           </span>
                         )}
                       </td>
@@ -590,10 +609,10 @@ export function InventoryPage() {
                               setSelectedProductForAction(p);
                               setShowWasteModal(true);
                             }}
-                            className="px-2 py-1 rounded-lg bg-rose-950/50 hover:bg-rose-900/60 text-rose-300 text-[11px] font-semibold border border-rose-800/40 cursor-pointer transition-colors"
-                            title="Itala kung may nasunog o nasira"
+                            className="px-2 py-1 rounded-lg bg-rose-950/40 hover:bg-rose-900/50 text-rose-300 text-[11px] font-medium border border-rose-800/40 cursor-pointer transition-colors"
+                            title="Record damaged, expired, or spoiled stock"
                           >
-                            ⚠️ Spoilage
+                            Spoilage
                           </button>
 
                           <button
@@ -602,10 +621,10 @@ export function InventoryPage() {
                               setSelectedProductForAction(p);
                               setShowBatchStockIn(true);
                             }}
-                            className="px-2 py-1 rounded-lg bg-emerald-950/50 hover:bg-emerald-900/60 text-emerald-300 text-[11px] font-semibold border border-emerald-800/40 cursor-pointer transition-colors"
-                            title="Magdagdag ng bagong delivery stock"
+                            className="px-2 py-1 rounded-lg bg-emerald-950/40 hover:bg-emerald-900/50 text-emerald-300 text-[11px] font-medium border border-emerald-800/40 cursor-pointer transition-colors"
+                            title="Log new delivery stock-in"
                           >
-                            📥 Stock-In
+                            Stock-In
                           </button>
                         </div>
                       </td>
@@ -628,7 +647,7 @@ export function InventoryPage() {
             await reload();
             setShowBatchStockIn(false);
             setSelectedProductForAction(null);
-            showToast('📦 Matagumpay na na-stock in ang delivery!');
+            showToast('Delivery stock-in saved successfully!');
           }}
           onClose={() => {
             setShowBatchStockIn(false);
@@ -647,7 +666,7 @@ export function InventoryPage() {
             await reload();
             setShowWasteModal(false);
             setSelectedProductForAction(null);
-            showToast('⚠️ Naitala na ang nasirang stock / spoilage.');
+            showToast('Spoilage and wastage successfully logged and audited.');
           }}
           onClose={() => {
             setShowWasteModal(false);
@@ -673,6 +692,21 @@ export function InventoryPage() {
           onClose={() => setShowRepackModal(false)}
           onSuccess={(msg) => {
             setShowRepackModal(false);
+            reload();
+            showToast(msg);
+          }}
+        />,
+        document.body
+      )}
+
+      {/* ── StoreHub Physical Stock Take Worksheet Modal ──────── */}
+      {showStockTakeModal && createPortal(
+        <StockTakeModal
+          products={businessProducts}
+          departmentName={departments.find(d => d.id === businessFilter)?.name || businessFilter}
+          onClose={() => setShowStockTakeModal(false)}
+          onSuccess={(msg) => {
+            setShowStockTakeModal(false);
             reload();
             showToast(msg);
           }}
@@ -726,7 +760,7 @@ function BatchStockInModal({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (totalAddedUnits <= 0) {
-      alert('Maglagay ng dami ng stock na idadagdag.');
+      alert('Please enter quantity to stock in.');
       return;
     }
 
@@ -774,18 +808,18 @@ function BatchStockInModal({
         <div className="flex items-center justify-between pb-3 border-b border-surface-700/60">
           <div>
             <h3 className="text-base sm:text-lg font-black text-surface-100 flex items-center gap-1.5">
-              <span>📥</span>
+              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" /></svg>
               <span>Tanggapin ang Delivery (Stock-In)</span>
             </h3>
             <p className="text-[11px] text-surface-400 mt-0.5">
-              Direktang idadagdag ang bilang sa kasalukuyang stock ng paninda
+              Directly adds quantity to current stock on shelf
             </p>
           </div>
           <button
             onClick={onClose}
             className="p-1.5 rounded-lg text-surface-400 hover:text-white hover:bg-surface-700"
           >
-            ✕
+            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" /></svg>
           </button>
         </div>
 
@@ -793,7 +827,7 @@ function BatchStockInModal({
           {/* Supplier Selector */}
           <div className="mb-3">
             <label className="text-[11px] font-semibold text-surface-300 block mb-1">
-              Pumili ng Supplier:
+              Select Supplier:
             </label>
             <select
               value={selectedSupplier}
@@ -812,7 +846,7 @@ function BatchStockInModal({
           <div className="flex-1 min-h-0 overflow-y-auto space-y-2 pr-1">
             {eligibleProducts.length === 0 ? (
               <p className="text-xs text-surface-500 text-center py-6">
-                Walang paninda na nakakabit sa supplier na ito.
+                No products associated with this supplier.
               </p>
             ) : (
               eligibleProducts.map(p => {
@@ -822,11 +856,19 @@ function BatchStockInModal({
                     key={p.id}
                     className="flex items-center justify-between gap-2 p-2 rounded-xl bg-surface-900/60 border border-surface-750"
                   >
-                    <div className="min-w-0">
-                      <p className="text-xs font-bold text-surface-100 truncate">{p.name}</p>
-                      <p className="text-[10px] text-surface-400">
-                        Current: <strong className="text-emerald-400">{p.current_stock ?? 0}</strong> {p.unit || 'sticks'}
-                      </p>
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <ProductImage
+                        src={p.image_path}
+                        alt={p.name}
+                        category={p.category_name}
+                        className="w-8 h-8 rounded-lg"
+                      />
+                      <div className="min-w-0">
+                        <p className="text-xs font-bold text-surface-100 truncate">{p.name}</p>
+                        <p className="text-[10px] text-surface-400">
+                          Current: <strong className="text-emerald-400">{p.current_stock ?? 0}</strong> {p.unit || 'sticks'}
+                        </p>
+                      </div>
                     </div>
 
                     <div className="flex items-center gap-1.5 shrink-0">
@@ -855,7 +897,7 @@ function BatchStockInModal({
           {/* Footer with totals */}
           <div className="pt-3 border-t border-surface-700/60 mt-3 flex items-center justify-between">
             <div>
-              <span className="text-[11px] text-surface-400 block">Kabuuan Idadagdag:</span>
+              <span className="text-[11px] text-surface-400 block">Total To Add:</span>
               <span className="text-base font-black text-emerald-400">{totalAddedUnits} units</span>
             </div>
 
@@ -865,14 +907,14 @@ function BatchStockInModal({
                 onClick={onClose}
                 className="px-3.5 py-2 rounded-xl bg-surface-750 text-surface-300 hover:text-white text-xs font-semibold"
               >
-                Kanselahin
+                Cancel
               </button>
               <button
                 type="submit"
                 disabled={saving || totalAddedUnits <= 0}
                 className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-bold shadow-lg shadow-emerald-600/20"
               >
-                {saving ? 'Isina-save...' : 'I-Stock In Ngayon'}
+                {saving ? 'Saving...' : 'Stock In Now'}
               </button>
             </div>
           </div>
@@ -883,7 +925,7 @@ function BatchStockInModal({
 }
 
 // ============================================================
-// Spoilage / Wastage Modal
+// StoreHub Enterprise Spoilage & Wastage Modal
 // ============================================================
 function SpoilageModal({
   products,
@@ -896,14 +938,27 @@ function SpoilageModal({
   onSuccess: () => Promise<void>;
   onClose: () => void;
 }) {
+  const { currentStaff } = useAuthStore();
   const [selectedId, setSelectedId] = useState<number>(
     preselectedProduct?.id || products[0]?.id || 0
   );
   const [wasteQty, setWasteQty] = useState<number>(1);
-  const [reason, setReason] = useState<string>('Nasunog sa ihawan');
+  const [reasonCode, setReasonCode] = useState<string>('BURNT_OVERCOOKED');
+  const [customNote, setCustomNote] = useState<string>('');
   const [saving, setSaving] = useState(false);
 
   const currentProduct = products.find(p => p.id === selectedId);
+
+  const REASON_LABELS: Record<string, string> = {
+    BURNT_OVERCOOKED: 'Burnt / Overcooked on Grill',
+    EXPIRED_SPOILED: 'Expired / Spoiled Goods',
+    DAMAGED_TRANSIT: 'Damaged in Handling / Dropped',
+    PREP_WASTE: 'Kitchen Prep Waste / Trimmings',
+    CUSTOMER_DEFECT: 'Customer Return / Defective',
+    SAMPLING_PROMO: 'Sampling / Taste Testing',
+    STOCK_COUNT_SHORT: 'Physical Count Discrepancy',
+    OTHER: 'Other (Specify in note)',
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -911,91 +966,152 @@ function SpoilageModal({
 
     setSaving(true);
     try {
-      await adjustProductStock(currentProduct.id, -wasteQty, 'WASTE', reason);
+      const fullReason = `${REASON_LABELS[reasonCode] || reasonCode}${
+        customNote.trim() ? ` (${customNote.trim()})` : ''
+      } • Audited by ${currentStaff.name}`;
+
+      await adjustProductStock(currentProduct.id, -wasteQty, 'WASTE', fullReason);
       await onSuccess();
     } catch (err) {
       console.error('Spoilage log error:', err);
-      alert('Hindi ma-record ang spoilage.');
+      alert('Failed to record spoilage.');
     } finally {
       setSaving(false);
     }
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/60 backdrop-blur-sm">
-      <div className="bg-surface-850 rounded-2xl p-5 max-w-sm w-full border border-surface-700 shadow-2xl animate-fade-in">
-        <div className="flex items-center justify-between pb-3 border-b border-surface-700/60">
-          <h3 className="text-base font-black text-rose-300 flex items-center gap-1.5">
-            <span>⚠️</span>
-            <span>Itala ang Nasira / Spoilage</span>
-          </h3>
-          <button onClick={onClose} className="p-1 rounded-lg text-surface-400 hover:text-white">
-            ✕
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/70 backdrop-blur-sm animate-fade-in">
+      <div className="bg-surface-850 rounded-2xl p-5 max-w-md w-full border border-surface-700 shadow-2xl animate-scale-up space-y-4">
+        <div className="flex items-center justify-between pb-3 border-b border-surface-750">
+          <div>
+            <h3 className="text-base font-black text-rose-300 flex items-center gap-1.5">
+              <svg className="w-4 h-4 text-amber-400" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" /></svg>
+              <span>Record Spoilage / Wastage</span>
+            </h3>
+            <p className="text-[11px] text-surface-400 mt-0.5">
+              Deducts stock immediately and audits in daily shrinkage reports
+            </p>
+          </div>
+          <button onClick={onClose} className="p-1 rounded-lg text-surface-400 hover:text-white cursor-pointer">
+            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" /></svg>
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-3 pt-3">
+        <form onSubmit={handleSubmit} className="space-y-3.5">
           <div>
-            <label className="text-[11px] font-semibold text-surface-300 block mb-1">
-              Pangalan ng Paninda:
+            <label className="text-[11px] font-bold text-surface-300 uppercase tracking-wider block mb-1">
+              Select Item / Product:
             </label>
             <select
               value={selectedId}
               onChange={e => setSelectedId(Number(e.target.value))}
-              className="w-full px-3 py-2 rounded-xl bg-surface-900 border border-surface-700 text-surface-100 text-xs font-semibold"
+              className="w-full px-3 py-2 rounded-xl bg-surface-900 border border-surface-700 text-surface-100 text-xs font-semibold focus:outline-none focus:border-rose-400"
             >
               {products.map(p => (
                 <option key={p.id} value={p.id}>
-                  {p.name} (Kasalukuyang stock: {p.current_stock ?? 0})
+                  {p.name} (Current Stock: {p.current_stock ?? 0} {p.unit || 'pcs'})
                 </option>
               ))}
             </select>
+            {currentProduct && (
+              <div className="flex items-center gap-2.5 p-2 rounded-xl bg-surface-950 border border-surface-800/80 mt-1.5">
+                <ProductImage
+                  src={currentProduct.image_path}
+                  alt={currentProduct.name}
+                  category={currentProduct.category_name}
+                  className="w-9 h-9 rounded-lg"
+                />
+                <div className="min-w-0">
+                  <p className="font-bold text-surface-100 text-xs truncate">{currentProduct.name}</p>
+                  <p className="text-[10px] text-surface-400">Available: <span className="font-mono text-emerald-400 font-bold">{currentProduct.current_stock ?? 0} {currentProduct.unit || 'pcs'}</span></p>
+                </div>
+              </div>
+            )}
           </div>
 
           <div>
-            <label className="text-[11px] font-semibold text-surface-300 block mb-1">
-              Ilang Piraso / Tuhog ang Nasira:
+            <label className="text-[11px] font-bold text-surface-300 uppercase tracking-wider block mb-1">
+              Quantity Damaged / Spoiled ({currentProduct?.unit ?? 'pcs'}):
             </label>
             <input
               type="number"
-              min="1"
+              min="0.01"
+              step={(currentProduct as any)?.sell_by_weight || currentProduct?.unit === 'kg' ? "0.01" : "1"}
               max={currentProduct?.current_stock || 999}
               value={wasteQty}
-              onChange={e => setWasteQty(Math.max(1, parseInt(e.target.value, 10) || 1))}
-              className="w-full px-3 py-2 text-center rounded-xl bg-surface-900 border border-surface-700 text-rose-300 text-sm font-black"
+              onChange={e => setWasteQty(Math.max(0.01, parseFloat(e.target.value) || 0))}
+              className="w-full px-3 py-2 text-center rounded-xl bg-surface-900 border border-surface-700 text-rose-300 text-base font-black tabular-nums focus:outline-none focus:border-rose-400"
               required
             />
           </div>
 
           <div>
-            <label className="text-[11px] font-semibold text-surface-300 block mb-1">Dahilan:</label>
+            <label className="text-[11px] font-bold text-surface-300 uppercase tracking-wider block mb-1">
+              Reason Code:
+            </label>
             <select
-              value={reason}
-              onChange={e => setReason(e.target.value)}
-              className="w-full px-3 py-2 rounded-xl bg-surface-900 border border-surface-700 text-surface-100 text-xs font-semibold"
+              value={reasonCode}
+              onChange={e => setReasonCode(e.target.value)}
+              className="w-full px-3 py-2 rounded-xl bg-surface-900 border border-surface-700 text-surface-100 text-xs font-semibold focus:outline-none focus:border-rose-400"
             >
-              <option value="Nasunog sa ihawan">Nasunog sa ihawan</option>
-              <option value="Nahulog o nadumihan">Nahulog o nadumihan</option>
-              <option value="Napaso o na-spoil">Napaso o na-spoil</option>
-              <option value="Physical count discrepancy">Physical count discrepancy (Kulang sa tray)</option>
-              <option value="Iba pa">Iba pa</option>
+              {Object.entries(REASON_LABELS).map(([code, label]) => (
+                <option key={code} value={code}>
+                  {label}
+                </option>
+              ))}
             </select>
+            {currentProduct && (
+              <div className="flex items-center gap-2.5 p-2 rounded-xl bg-surface-950 border border-surface-800/80 mt-1.5">
+                <ProductImage
+                  src={currentProduct.image_path}
+                  alt={currentProduct.name}
+                  category={currentProduct.category_name}
+                  className="w-9 h-9 rounded-lg"
+                />
+                <div className="min-w-0">
+                  <p className="font-bold text-surface-100 text-xs truncate">{currentProduct.name}</p>
+                  <p className="text-[10px] text-surface-400">Available: <span className="font-mono text-emerald-400 font-bold">{currentProduct.current_stock ?? 0} {currentProduct.unit || 'pcs'}</span></p>
+                </div>
+              </div>
+            )}
+          </div>
+
+          <div>
+            <label className="text-[11px] font-bold text-surface-300 uppercase tracking-wider block mb-1">
+              Specific Note / Observation (Optional):
+            </label>
+            <input
+              type="text"
+              value={customNote}
+              onChange={e => setCustomNote(e.target.value)}
+              placeholder="e.g. Left too long on charcoal grill"
+              className="w-full px-3 py-2 rounded-xl bg-surface-900 border border-surface-700 text-surface-100 text-xs focus:outline-none focus:border-rose-400 placeholder-surface-500"
+            />
+          </div>
+
+          {/* Supervisor Audit Stamp */}
+          <div className="p-2.5 rounded-xl bg-surface-900/80 border border-surface-800 text-xs flex items-center justify-between">
+            <span className="text-surface-400 text-[11px]">Logged By:</span>
+            <span className="font-semibold text-surface-200 text-[11px] flex items-center gap-1">
+              {currentStaff.name} ({currentStaff.role.toUpperCase()})
+            </span>
           </div>
 
           <div className="pt-2 flex gap-2">
             <button
               type="button"
               onClick={onClose}
-              className="flex-1 py-2 rounded-xl bg-surface-750 text-surface-300 text-xs font-semibold"
+              className="flex-1 py-2.5 rounded-xl bg-surface-750 hover:bg-surface-700 text-surface-300 text-xs font-bold transition-colors cursor-pointer"
             >
-              Kanselahin
+              Cancel
             </button>
             <button
               type="submit"
               disabled={saving || !currentProduct}
-              className="flex-1 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold"
+              className="flex-1 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 disabled:opacity-40 text-white text-xs font-black shadow-md transition-all cursor-pointer"
             >
-              {saving ? 'Isina-save...' : 'Ibawas sa Stock'}
+              {saving ? 'Deducting...' : 'Confirm Spoilage'}
             </button>
           </div>
         </form>
@@ -1019,16 +1135,18 @@ function MovementLogsModal({
       <div className="bg-surface-850 rounded-2xl p-5 max-w-lg w-full border border-surface-700 shadow-2xl animate-fade-in max-h-[85dvh] flex flex-col">
         <div className="flex items-center justify-between pb-3 border-b border-surface-700/60">
           <div>
-            <h3 className="text-base font-black text-surface-100 flex items-center gap-1.5">
-              <span>📜</span>
-              <span>Talaan ng Galaw ng Stocks (History Logs)</span>
+            <h3 className="text-base font-bold text-surface-100 flex items-center gap-1.5">
+              <svg className="w-4 h-4 text-primary-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2" />
+              </svg>
+              <span>Stock Movement History Logs</span>
             </h3>
             <p className="text-[11px] text-surface-400 mt-0.5">
-              Audit trail ng lahat ng stock in, bawas, at adjustments
+              Complete audit trail of all deliveries, deductions, and adjustments
             </p>
           </div>
-          <button onClick={onClose} className="p-1 rounded-lg text-surface-400 hover:text-white">
-            ✕
+          <button onClick={onClose} className="p-1 rounded-lg text-surface-400 hover:text-white cursor-pointer">
+            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" /></svg>
           </button>
         </div>
 
@@ -1058,7 +1176,7 @@ function MovementLogsModal({
                       {isIn ? `+${log.quantityChange}` : log.quantityChange}
                     </span>
                     <p className="text-[10px] text-surface-500 mt-0.5">
-                      {log.stockBefore} ➔ {log.stockAfter}
+                      {log.stockBefore} &rarr; {log.stockAfter}
                     </p>
                   </div>
                 </div>
@@ -1114,18 +1232,18 @@ function RepackModal({
   const targetStock = targetProduct?.current_stock ?? 0;
   const hasEnoughStock = sourceStock >= bulkQtyToOpen;
 
-  const sourceUnit = sourceProduct?.unit || 'bulto/kahon/sako';
+  const sourceUnit = sourceProduct?.unit || 'bulk/case/sack';
   const targetUnit = targetProduct?.unit || 'pcs/kg';
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!sourceProduct || !targetProduct) return;
     if (sourceProduct.id === targetProduct.id) {
-      alert('Magkaiba dapat ang Pinagmulang Bulto at ang Paglalagyan na Tingi!');
+      alert('Source bulk item and retail target item must be different products!');
       return;
     }
     if (bulkQtyToOpen <= 0 || yieldPerBulk <= 0) {
-      alert('Paki-lagay ang tamang dami na bubuwagin at yield bawat bulto.');
+      alert('Please enter a valid pack count and yield per pack.');
       return;
     }
 
@@ -1136,7 +1254,7 @@ function RepackModal({
         sourceProduct.id,
         -bulkQtyToOpen,
         'ADJUSTMENT',
-        `Buwag ng Bulto: -${bulkQtyToOpen} ${sourceUnit} papunta sa ${targetProduct.name}`
+        `Bulk De-bundling: -${bulkQtyToOpen} ${sourceUnit} converted into ${targetProduct.name}`
       );
 
       // 2. Add yield units to retail product
@@ -1144,13 +1262,13 @@ function RepackModal({
         targetProduct.id,
         totalYield,
         'STOCK_IN',
-        `Buwag ng Bulto: +${totalYield} ${targetUnit} mula sa ${sourceProduct.name}`
+        `Bulk De-bundling: +${totalYield} ${targetUnit} from ${sourceProduct.name}`
       );
 
-      onSuccess(`📦 Matagumpay na nabuwag ang ${bulkQtyToOpen} ${sourceUnit}! (+${totalYield} ${targetUnit} sa ${targetProduct.name})`);
+      onSuccess(`Successfully converted ${bulkQtyToOpen} ${sourceUnit}! (+${totalYield} ${targetUnit} added to ${targetProduct.name})`);
     } catch (err) {
       console.error('Failed to repack bulk:', err);
-      alert('Nagka-problema sa pagbuwag ng bulto.');
+      alert('Error processing bulk de-bundling.');
     } finally {
       setSaving(false);
     }
@@ -1161,24 +1279,23 @@ function RepackModal({
       <div className="bg-surface-850 rounded-2xl p-5 max-w-md w-full border border-surface-700 shadow-2xl animate-fade-in flex flex-col">
         <div className="flex items-center justify-between pb-3 border-b border-surface-700/60">
           <div>
-            <h3 className="text-base font-black text-surface-100 flex items-center gap-1.5">
-              <span>📦</span>
-              <span>Buwag ng Bulto / Repack</span>
+            <h3 className="text-base font-bold text-surface-100 flex items-center gap-1.5">
+              <span>Bulk De-bundling & Repack</span>
             </h3>
             <p className="text-[11px] text-surface-400 mt-0.5">
-              I-convert ang Wholesale Bulto, Kahon, Tray, o Sako papuntang Retail / Tingi
+              Convert wholesale bulk, cases, or sacks into retail packs & units
             </p>
           </div>
-          <button onClick={onClose} className="p-1 rounded-lg text-surface-400 hover:text-white">
-            ✕
+          <button onClick={onClose} className="p-1 rounded-lg text-surface-400 hover:text-white cursor-pointer">
+            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" /></svg>
           </button>
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4 pt-3">
           {/* Source Bulk */}
           <div>
-            <label className="block text-xs font-bold text-surface-300 mb-1">
-              📦 Ang Bubuwaging Bulto / Kahon / Sako:
+            <label className="block text-xs font-semibold text-surface-300 mb-1">
+              Bulk Source Item (Sack / Case / Tray):
             </label>
             <select
               value={sourceProductId}
@@ -1186,7 +1303,7 @@ function RepackModal({
               className="w-full py-2 px-3 rounded-xl bg-surface-900 border border-surface-700 text-surface-100 text-xs font-semibold focus:border-amber-500 focus:outline-none"
               required
             >
-              <option value="">-- Pumili ng Bulto / Sako / Kahon --</option>
+              <option value="">-- Select Bulk / Case / Sack Item --</option>
               {products.map(p => (
                 <option key={p.id} value={p.id}>
                   {p.name} ({p.current_stock} {p.unit || 'unit'})
@@ -1194,17 +1311,28 @@ function RepackModal({
               ))}
             </select>
             {sourceProduct && (
-              <p className="text-[11px] text-surface-400 mt-1 flex justify-between">
-                <span>Stock ngayon: <b className="text-amber-400">{sourceStock} {sourceUnit}</b></span>
-                {!hasEnoughStock && <span className="text-rose-400 font-bold">⚠️ Kulang ang stock</span>}
-              </p>
+              <div className="flex items-center gap-2.5 p-2 rounded-xl bg-surface-950 border border-surface-800/80 mt-1.5">
+                <ProductImage
+                  src={sourceProduct.image_path}
+                  alt={sourceProduct.name}
+                  category={sourceProduct.category_name}
+                  className="w-9 h-9 rounded-lg"
+                />
+                <div className="min-w-0 flex-1">
+                  <p className="font-bold text-surface-100 text-xs truncate">{sourceProduct.name}</p>
+                  <p className="text-[10px] text-surface-400 flex justify-between">
+                    <span>Current stock: <b className="text-amber-400 font-mono">{sourceStock} {sourceUnit}</b></span>
+                    {!hasEnoughStock && <span className="text-rose-400 font-semibold">Insufficient bulk stock</span>}
+                  </p>
+                </div>
+              </div>
             )}
           </div>
 
           {/* Target Retail */}
           <div>
-            <label className="block text-xs font-bold text-surface-300 mb-1">
-              🛒 Ang Paglalagyan (Retail / Tingi Item):
+            <label className="block text-xs font-semibold text-surface-300 mb-1">
+              Retail Target Item (Pack / Pieces / Kilo):
             </label>
             <select
               value={targetProductId}
@@ -1212,7 +1340,7 @@ function RepackModal({
               className="w-full py-2 px-3 rounded-xl bg-surface-900 border border-surface-700 text-surface-100 text-xs font-semibold focus:border-amber-500 focus:outline-none"
               required
             >
-              <option value="">-- Pumili ng Tingi / Kilo / Piraso Item --</option>
+              <option value="">-- Select Retail / Pack Target Item --</option>
               {products.map(p => (
                 <option key={p.id} value={p.id}>
                   {p.name} ({p.current_stock} {p.unit || 'pcs'})
@@ -1220,17 +1348,26 @@ function RepackModal({
               ))}
             </select>
             {targetProduct && (
-              <p className="text-[11px] text-surface-400 mt-1">
-                Stock ngayon sa retail: <b className="text-emerald-400">{targetStock} {targetUnit}</b>
-              </p>
+              <div className="flex items-center gap-2.5 p-2 rounded-xl bg-surface-950 border border-surface-800/80 mt-1.5">
+                <ProductImage
+                  src={targetProduct.image_path}
+                  alt={targetProduct.name}
+                  category={targetProduct.category_name}
+                  className="w-9 h-9 rounded-lg"
+                />
+                <div className="min-w-0">
+                  <p className="font-bold text-surface-100 text-xs truncate">{targetProduct.name}</p>
+                  <p className="text-[10px] text-surface-400">Current retail stock: <b className="text-emerald-400 font-mono">{targetStock} {targetUnit}</b></p>
+                </div>
+              </div>
             )}
           </div>
 
           {/* Quantity Controls */}
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block text-[11px] font-bold text-surface-300 mb-1">
-                Ilang {sourceUnit} ang bubuwagin:
+              <label className="block text-[11px] font-semibold text-surface-300 mb-1">
+                Quantity of {sourceUnit} to convert:
               </label>
               <input
                 type="number"
@@ -1243,8 +1380,8 @@ function RepackModal({
             </div>
 
             <div>
-              <label className="block text-[11px] font-bold text-surface-300 mb-1">
-                Laman ({targetUnit}) bawat {sourceUnit}:
+              <label className="block text-[11px] font-semibold text-surface-300 mb-1">
+                Yield ({targetUnit}) per {sourceUnit}:
               </label>
               <input
                 type="number"
@@ -1262,8 +1399,8 @@ function RepackModal({
           <div className="flex items-center gap-1.5 pt-1 flex-wrap">
             <span className="text-[10px] text-surface-400 font-medium">Quick sizes:</span>
             {[
-              { val: 50, label: '50kg (Sako)' },
-              { val: 25, label: '25kg (½ Sako)' },
+              { val: 50, label: '50kg (Sack)' },
+              { val: 25, label: '25kg (½ Sack)' },
               { val: 30, label: '30 pcs (Tray)' },
               { val: 24, label: '24 pcs (Case)' },
               { val: 12, label: '12 pcs (Dozen)' },
@@ -1273,7 +1410,7 @@ function RepackModal({
                 key={preset.val}
                 type="button"
                 onClick={() => setYieldPerBulk(preset.val)}
-                className={`px-2 py-0.5 rounded-lg text-[10px] font-bold transition-colors ${
+                className={`px-2 py-0.5 rounded-lg text-[10px] font-bold transition-colors cursor-pointer ${
                   yieldPerBulk === preset.val
                     ? 'bg-amber-600 text-white'
                     : 'bg-surface-750 text-surface-300 hover:bg-surface-700'
@@ -1286,21 +1423,21 @@ function RepackModal({
 
           {/* Preview Transformation Card */}
           <div className="p-3 rounded-xl bg-surface-900 border border-amber-500/30 text-xs space-y-1.5">
-            <p className="font-bold text-amber-300 flex items-center gap-1">
-              <span>⚡</span> Resulta ng Pagbuwag:
+            <p className="font-bold text-amber-300">
+              Conversion Summary:
             </p>
             <div className="flex items-center justify-between text-surface-300 text-[11px]">
-              <span>Bawas sa Bulto:</span>
+              <span>Deduct from Bulk:</span>
               <span className="text-rose-400 font-bold font-mono">-{bulkQtyToOpen} {sourceUnit}</span>
             </div>
             <div className="flex items-center justify-between text-surface-300 text-[11px]">
-              <span>Dagdag sa Tingi Stock:</span>
+              <span>Add to Retail Stock:</span>
               <span className="text-emerald-400 font-bold font-mono">+{totalYield} {targetUnit}</span>
             </div>
             {targetProduct && (
               <div className="flex items-center justify-between text-surface-200 text-[11px] pt-1 border-t border-surface-800">
-                <span>Magiging Bago na Tingi Stock:</span>
-                <span className="text-emerald-300 font-black font-mono">
+                <span>New Retail / Pack Stock:</span>
+                <span className="text-emerald-300 font-bold font-mono">
                   {(targetStock + totalYield) % 1 === 0 ? targetStock + totalYield : (targetStock + totalYield).toFixed(2)} {targetUnit}
                 </span>
               </div>
@@ -1313,16 +1450,16 @@ function RepackModal({
               type="button"
               onClick={onClose}
               disabled={saving}
-              className="flex-1 py-2 rounded-xl bg-surface-750 hover:bg-surface-700 text-surface-300 text-xs font-semibold"
+              className="flex-1 py-2 rounded-xl bg-surface-750 hover:bg-surface-700 text-surface-300 text-xs font-semibold cursor-pointer"
             >
-              Kanselahin
+              Cancel
             </button>
             <button
               type="submit"
               disabled={saving || !sourceProduct || !targetProduct || !hasEnoughStock}
-              className="flex-1 py-2 rounded-xl bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold disabled:opacity-40 disabled:cursor-not-allowed shadow-md shadow-amber-600/20"
+              className="flex-1 py-2 rounded-xl bg-amber-600 hover:bg-amber-500 text-white text-xs font-semibold disabled:opacity-40 disabled:cursor-not-allowed shadow-xs cursor-pointer"
             >
-              {saving ? 'Isinasalin ang Stock...' : '📦 Buwagin ang Bulto'}
+              {saving ? 'Converting Stock...' : 'Convert & Update Inventory'}
             </button>
           </div>
         </form>

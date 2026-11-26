@@ -8,6 +8,7 @@
 export interface Supplier {
   id: string;           // uuid
   name: string;         // e.g. "BBQ Supplier", "Palengke - Ate Rosa"
+  business_type?: string; // 'all' or specific business department
   contact_person: string; // e.g. "Juan dela Cruz"
   phone: string;        // e.g. "09XX-XXX-XXXX"
   address: string;      // e.g. "Brgy. Sta. Cruz, Marikina"

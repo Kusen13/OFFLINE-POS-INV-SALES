@@ -47,6 +47,8 @@ export interface PendingSale {
   customer_id?: number | null;
   customer_name?: string | null;
   cashier_name?: string | null;   // NEW: Cashier who processed this sale
+  order_type?: 'DINE_IN' | 'TAKEOUT' | 'DELIVERY'; // StoreHub Order Mode
+  table_number?: string | null;   // Table # for Dine-in
   source_device: string;
   notes: string | null;
   sold_at: string;
@@ -72,6 +74,8 @@ export interface Sale {
   customer_id?: number | null;
   customer_name?: string | null;
   cashier_name?: string | null;    // NEW: Cashier who processed this sale
+  order_type?: 'DINE_IN' | 'TAKEOUT' | 'DELIVERY';
+  table_number?: string | null;
   source_device: string | null;
   notes: string | null;
   sold_at: string;

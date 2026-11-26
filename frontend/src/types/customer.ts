@@ -2,10 +2,14 @@ export interface Customer {
   id: number;
   uuid: string;
   name: string;
+  business_type?: string;
   phone?: string | null;
   address?: string | null;
   credit_limit: number;
   current_balance: number;
+  loyalty_points?: number;            // StoreHub Loyalty Points
+  points_earned_total?: number;       // Cumulative earned points
+  points_redeemed_total?: number;     // Cumulative redeemed points
   notes?: string | null;
   is_active: boolean;
   created_at: string;

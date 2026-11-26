@@ -25,6 +25,7 @@ export interface ReorderItem {
   suggested_qty: number;        // Auto-calculated replenishment needed
   order_qty: number;            // Actual quantity to order (editable)
   reseller_price: number;       // Unit cost from supplier (e.g. 15.00)
+  current_cost?: number;        // Product catalog cost_price for variance detection
   total_cost: number;           // order_qty * reseller_price
   unit?: string;                // 'sticks', 'kg', 'pcs', 'packs', 'bottle', etc.
   notes?: string;

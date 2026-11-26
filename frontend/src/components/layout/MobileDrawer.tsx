@@ -5,6 +5,7 @@
 import { NavLink, useLocation } from 'react-router-dom';
 import { SyncStatusBar } from '../SyncStatusBar';
 import { NAV_ITEMS } from './navItems';
+import { NavIcon } from './NavIcon';
 import { useStoreProfile } from '../../hooks/useStoreProfile';
 
 export interface MobileDrawerProps {
@@ -28,15 +29,15 @@ export function MobileDrawer({ isOpen, onClose }: MobileDrawerProps) {
       />
 
       {/* Drawer */}
-      <aside className="fixed inset-y-0 left-0 w-72 max-w-[85vw] bg-surface-900 border-r border-surface-700/60 shadow-2xl flex flex-col z-50 animate-slide-right">
+      <aside className="fixed inset-y-0 left-0 w-72 max-w-[85vw] bg-surface-900 border-r border-surface-800/80 shadow-2xl flex flex-col z-50 animate-slide-right">
         {/* Header */}
-        <div className="flex items-center justify-between px-5 py-4 border-b border-surface-700/50">
+        <div className="flex items-center justify-between px-5 py-4 border-b border-surface-800/60">
           <div className="flex items-center gap-3 min-w-0">
             {storeLogo ? (
               <img
                 src={storeLogo}
                 alt={storeName}
-                className="w-9 h-9 rounded-xl object-cover border border-surface-700/80 shrink-0 shadow-xs"
+                className="w-9 h-9 rounded-xl object-cover border border-surface-800/60 shrink-0 shadow-xs"
               />
             ) : (
               <div className="w-9 h-9 rounded-xl bg-primary-600 border border-primary-500/40 flex items-center justify-center text-white font-black text-base shadow-xs shrink-0">
@@ -68,27 +69,24 @@ export function MobileDrawer({ isOpen, onClose }: MobileDrawerProps) {
                 key={item.path}
                 to={item.path}
                 onClick={onClose}
-                className={`flex items-center gap-3 px-3 py-2.5 rounded-xl transition-all duration-150 ${
+                className={`flex items-center gap-3 px-3 py-2 rounded-lg transition-all duration-150 ${
                   isActive
-                    ? 'bg-primary-600/20 text-primary-400 border border-primary-500/30 shadow-sm font-semibold'
-                    : 'text-surface-300 hover:bg-surface-800/80 hover:text-surface-100'
+                    ? 'bg-primary-600 text-white font-semibold shadow-xs'
+                    : 'text-surface-300 hover:bg-surface-800/80 hover:text-surface-100 font-medium'
                 }`}
               >
-                <span className="text-xl shrink-0">{item.icon}</span>
+                <NavIcon name={item.icon} className={`w-4 h-4 shrink-0 ${isActive ? 'text-white' : 'text-surface-400'}`} />
                 <div className="flex-1 min-w-0">
-                  <p className="text-sm truncate">{item.label}</p>
-                  <p className="text-[11px] text-surface-500 truncate">{item.desc}</p>
+                  <p className="text-xs truncate">{item.label}</p>
+                  <p className={`text-[10px] truncate ${isActive ? 'text-primary-100' : 'text-surface-400'}`}>{item.desc}</p>
                 </div>
-                {isActive && (
-                  <span className="w-1.5 h-1.5 rounded-full bg-primary-400 shrink-0" />
-                )}
               </NavLink>
             );
           })}
         </nav>
 
         {/* Footer */}
-        <div className="p-3 border-t border-surface-700/50 bg-surface-950/40 space-y-2 safe-area-bottom">
+        <div className="p-3 border-t border-surface-800/60 bg-surface-950/40 space-y-2 safe-area-bottom">
           <SyncStatusBar compact />
           <div className="text-center">
             <span className="text-[10px] text-surface-500 font-mono">Offline-First POS v1.0</span>

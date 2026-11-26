@@ -60,6 +60,7 @@ function createSupplier(PDO $pdo): void {
 
     $id = $data['id'] ?? ('sup-' . bin2hex(random_bytes(6)));
     $name = sanitizeString($data['name']);
+    $businessType = sanitizeString($data['business_type'] ?? 'all');
     $contact = sanitizeString($data['contact_person'] ?? null);
     $phone = sanitizeString($data['phone'] ?? null);
     $address = sanitizeString($data['address'] ?? null);
@@ -68,9 +69,10 @@ function createSupplier(PDO $pdo): void {
     $isActive = isset($data['is_active']) ? (int)$data['is_active'] : 1;
 
     $stmt = $pdo->prepare(
-        'INSERT INTO suppliers (id, name, contact_person, phone, address, email, notes, is_active, created_at, updated_at) 
-         VALUES (:id, :name, :contact, :phone, :address, :email, :notes, :is_active, NOW(), NOW())
+        'INSERT INTO suppliers (id, name, business_type, contact_person, phone, address, email, notes, is_active, created_at, updated_at) 
+         VALUES (:id, :name, :btype, :contact, :phone, :address, :email, :notes, :is_active, NOW(), NOW())
          ON DUPLICATE KEY UPDATE 
+            business_type = VALUES(business_type),
             contact_person = VALUES(contact_person),
             phone = VALUES(phone),
             address = VALUES(address),
@@ -83,6 +85,7 @@ function createSupplier(PDO $pdo): void {
     $stmt->execute([
         ':id' => $id,
         ':name' => $name,
+        ':btype' => $businessType,
         ':contact' => $contact,
         ':phone' => $phone,
         ':address' => $address,
@@ -104,6 +107,7 @@ function updateSupplierRecord(PDO $pdo, string $id): void {
     }
 
     $name = sanitizeString($data['name'] ?? $existing['name']);
+    $businessType = sanitizeString($data['business_type'] ?? ($existing['business_type'] ?? 'all'));
     $contact = sanitizeString($data['contact_person'] ?? $existing['contact_person']);
     $phone = sanitizeString($data['phone'] ?? $existing['phone']);
     $address = sanitizeString($data['address'] ?? $existing['address']);
@@ -113,13 +117,14 @@ function updateSupplierRecord(PDO $pdo, string $id): void {
 
     $stmt = $pdo->prepare(
         'UPDATE suppliers SET 
-            name = :name, contact_person = :contact, phone = :phone, 
+            name = :name, business_type = :btype, contact_person = :contact, phone = :phone, 
             address = :address, email = :email, notes = :notes, is_active = :is_active, 
             updated_at = NOW() 
          WHERE id = :id'
     );
     $stmt->execute([
         ':name' => $name,
+        ':btype' => $businessType,
         ':contact' => $contact,
         ':phone' => $phone,
         ':address' => $address,
