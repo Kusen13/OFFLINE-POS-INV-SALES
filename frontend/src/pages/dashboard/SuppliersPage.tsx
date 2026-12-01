@@ -1,5 +1,4 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import { createPortal } from 'react-dom';
 import {
   getAllSuppliers,
   createSupplier,
@@ -9,6 +8,7 @@ import {
 import type { Supplier, SupplierFormData } from '../../types/supplier';
 import { BusinessFilterRibbon } from '../../components/common/BusinessFilterRibbon';
 import { getAllBusinessDepartments } from '../../utils/businessStorage';
+import { AnchoredPopover } from '../../components/common/AnchoredPopover';
 
 // ============================================================
 // Suppliers Page
@@ -113,7 +113,7 @@ export function SuppliersPage() {
 
 
   return (
-    <div className="flex-1 min-h-0 flex flex-col space-y-1.5 sm:space-y-2 animate-fade-in pb-16 lg:pb-0">
+    <div className="flex-1 min-h-0 flex flex-col space-y-1.5 sm:space-y-2 animate-fade-in">
       {/* Toast */}
       {toast && (
         <div className={`fixed top-4 right-4 z-[100] px-4 py-2.5 rounded-xl text-sm font-semibold shadow-xl animate-fade-in border
@@ -123,7 +123,7 @@ export function SuppliersPage() {
       )}
 
       {/* ── ROW 1: Title + Add Supplier ── */}
-      <div className="flex-shrink-0 flex items-center justify-between gap-1.5 flex-nowrap">
+      <div className="flex-shrink-0 flex items-center justify-between gap-1.5 flex-wrap">
         <span className="text-sm font-bold text-surface-100 whitespace-nowrap shrink-0 flex items-center gap-1.5">
           <svg className="w-4 h-4 text-primary-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4" />
@@ -137,7 +137,7 @@ export function SuppliersPage() {
           <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
           </svg>
-          + Add Supplier
+          Add Supplier
         </button>
       </div>
 
@@ -151,7 +151,7 @@ export function SuppliersPage() {
       </div>
 
       {/* ── ROW 2: Search + KPI Ribbon ── */}
-      <div className="flex-shrink-0 flex items-center gap-1.5 flex-nowrap overflow-x-auto no-scrollbar">
+      <div className="flex-shrink-0 flex items-center gap-1.5 flex-wrap">
         <div className="relative flex-1 min-w-[130px] max-w-xs">
           <svg className="absolute left-2 top-1/2 -translate-y-1/2 w-3 h-3 text-surface-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
@@ -179,7 +179,7 @@ export function SuppliersPage() {
       </div>
 
       {/* Main Table Container */}
-      <div className="flex-1 min-h-0 bg-surface-850/60 rounded-xl border border-surface-800/40 flex flex-col overflow-hidden shadow-xs">
+      <div className="flex-1 min-h-[240px] sm:min-h-0 bg-surface-850/60 rounded-xl border border-surface-800/40 flex flex-col overflow-hidden shadow-xs">
         {/* Content Container */}
         <div className="flex-1 min-h-0 overflow-y-auto overflow-x-auto">
           {loading ? (
@@ -207,20 +207,20 @@ export function SuppliersPage() {
                   onClick={openNew}
                   className="px-3.5 py-1.5 rounded-xl bg-primary-600 hover:bg-primary-500 text-white text-xs font-semibold cursor-pointer shadow-xs transition-colors"
                 >
-                  + Add Supplier
+                  Add Supplier
                 </button>
               )}
             </div>
           ) : (
-            <table className="w-full text-left border-collapse min-w-[700px] whitespace-nowrap">
+            <table className="w-full text-left border-collapse">
               <thead className="sticky top-0 bg-surface-900/95 border-b border-surface-800/60 z-10 backdrop-blur-xs shadow-xs">
                 <tr>
                   <th className="px-3 py-2 text-[11px] font-bold text-surface-400 uppercase whitespace-nowrap">Supplier Name</th>
-                  <th className="px-3 py-2 text-[11px] font-bold text-surface-400 uppercase whitespace-nowrap">Department</th>
+                  <th className="px-3 py-2 text-[11px] font-bold text-surface-400 uppercase whitespace-nowrap hidden lg:table-cell">Department</th>
                   <th className="px-3 py-2 text-[11px] font-bold text-surface-400 uppercase whitespace-nowrap hidden sm:table-cell">Contact Person</th>
                   <th className="px-3 py-2 text-[11px] font-bold text-surface-400 uppercase whitespace-nowrap">Phone</th>
-                  <th className="px-3 py-2 text-[11px] font-bold text-surface-400 uppercase whitespace-nowrap hidden md:table-cell">Address</th>
-                  <th className="px-3 py-2 text-[11px] font-bold text-surface-400 uppercase text-center whitespace-nowrap">Status</th>
+                  <th className="px-3 py-2 text-[11px] font-bold text-surface-400 uppercase whitespace-nowrap hidden lg:table-cell">Address</th>
+                  <th className="px-3 py-2 text-[11px] font-bold text-surface-400 uppercase text-center whitespace-nowrap hidden sm:table-cell">Status</th>
                   <th className="px-3 py-2 text-[11px] font-bold text-surface-400 uppercase text-right whitespace-nowrap">Actions</th>
                 </tr>
               </thead>
@@ -229,16 +229,19 @@ export function SuppliersPage() {
                   const dept = deptMap.get(s.business_type || 'all');
                   return (
                     <tr key={s.id} className="hover:bg-surface-700/20 transition-colors">
-                      <td className="px-3 py-2 text-xs font-semibold text-surface-100 whitespace-nowrap">
+                      <td className="px-2.5 sm:px-3 py-2 text-xs font-semibold text-surface-100 max-w-[135px] sm:max-w-none">
                         <div className="flex items-center gap-1.5">
-                          <svg className="w-3.5 h-3.5 text-surface-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                          <svg className="w-3.5 h-3.5 text-surface-400 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4" />
                           </svg>
-                          <span>{s.name}</span>
+                          <span className="truncate">{s.name}</span>
                         </div>
-                        {s.notes && <p className="text-[10px] text-surface-500 truncate max-w-xs">{s.notes}</p>}
+                        <p className="lg:hidden text-[10px] font-normal text-surface-400 mt-0.5 truncate">
+                          {dept ? dept.name : 'All'} • {s.is_active ? 'Active' : 'Inactive'}
+                        </p>
+                        {s.notes && <p className="text-[10px] text-surface-500 truncate max-w-xs hidden sm:block">{s.notes}</p>}
                       </td>
-                      <td className="px-3 py-2 text-xs whitespace-nowrap">
+                      <td className="px-3 py-2 text-xs whitespace-nowrap hidden lg:table-cell">
                         <span className="text-[10px] px-2 py-0.5 rounded bg-surface-800 text-surface-300 border border-surface-800/60 font-semibold whitespace-nowrap">
                           {dept ? dept.name : 'All Businesses'}
                         </span>
@@ -255,10 +258,10 @@ export function SuppliersPage() {
                           '—'
                         )}
                       </td>
-                      <td className="px-3 py-2 text-xs text-surface-400 whitespace-nowrap hidden md:table-cell">
+                      <td className="px-3 py-2 text-xs text-surface-400 whitespace-nowrap hidden lg:table-cell">
                         {s.address || '—'}
                       </td>
-                      <td className="px-3 py-2 text-xs text-center whitespace-nowrap">
+                      <td className="px-3 py-2 text-xs text-center whitespace-nowrap hidden sm:table-cell">
                         <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
                           s.is_active
                             ? 'bg-emerald-500/20 text-emerald-400 border-emerald-500/30'
@@ -319,31 +322,35 @@ export function SuppliersPage() {
       {/* Delete Confirm Modal */}
       {deletingId && (() => {
         const target = suppliers.find(s => s.id === deletingId);
-        return createPortal(
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
-            <div className="bg-surface-800 rounded-2xl p-6 max-w-sm w-full border border-surface-800/80 shadow-2xl animate-fade-in">
-              <h3 className="text-base font-bold text-surface-100 mb-1">Delete Supplier?</h3>
-              <p className="text-sm text-surface-400 mb-5">
+        return (
+          <AnchoredPopover
+            isOpen={true}
+            onClose={() => setDeletingId(null)}
+            width={310}
+            className="space-y-3"
+          >
+              <h3 className="text-sm font-bold text-surface-100">Delete Supplier?</h3>
+              <p className="text-xs text-surface-400">
                 Are you sure you want to delete <strong className="text-surface-200">"{target?.name}"</strong>?
                 This action cannot be undone.
               </p>
-              <div className="flex gap-3">
+              <div className="flex gap-2 pt-1">
                 <button
+                  type="button"
                   onClick={() => setDeletingId(null)}
-                  className="flex-1 px-4 py-2.5 rounded-xl bg-surface-700 text-surface-200 text-sm font-medium hover:bg-surface-600 cursor-pointer transition-colors"
+                  className="flex-1 px-3 py-1.5 rounded-xl bg-surface-700 text-surface-200 text-xs font-medium hover:bg-surface-600 cursor-pointer transition-colors"
                 >
                   Cancel
                 </button>
                 <button
+                  type="button"
                   onClick={() => handleDelete(deletingId)}
-                  className="flex-1 px-4 py-2.5 rounded-xl bg-danger-600 text-white text-sm font-semibold hover:bg-danger-500 cursor-pointer transition-colors"
+                  className="flex-1 px-3 py-1.5 rounded-xl bg-danger-600 text-white text-xs font-semibold hover:bg-danger-500 cursor-pointer transition-colors"
                 >
                   Delete
                 </button>
               </div>
-            </div>
-          </div>,
-          document.body
+          </AnchoredPopover>
         );
       })()}
     </div>
@@ -393,19 +400,23 @@ function SupplierFormModal({ supplier, initialBusiness, departments, onSave, onC
     }
   };
 
-  return createPortal(
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/60 backdrop-blur-sm">
-      <div className="bg-surface-800 rounded-2xl p-5 sm:p-6 max-w-lg w-full border border-surface-800/80 shadow-2xl animate-fade-in max-h-[90dvh] overflow-y-auto">
+  return (
+    <AnchoredPopover
+      isOpen={true}
+      onClose={onClose}
+      width={500}
+      className="space-y-2.5"
+    >
         {/* Header */}
-        <div className="flex items-center justify-between mb-5">
+        <div className="flex items-center justify-between mb-3.5">
           <div>
-            <h3 className="text-lg font-bold text-surface-100">
+            <h3 className="text-base font-bold text-surface-100">
               {supplier ? 'Edit Supplier' : 'Add New Supplier'}
             </h3>
-            <p className="text-xs text-surface-400 mt-0.5">Fill in the supplier, distributor, or vendor details</p>
+            <p className="text-[11px] text-surface-400 mt-0.5">Fill in the supplier, distributor, or vendor details</p>
           </div>
-          <button onClick={onClose} className="p-1 rounded-lg text-surface-400 hover:text-surface-200 hover:bg-surface-700 cursor-pointer">
-            <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+          <button type="button" onClick={onClose} className="p-1 rounded-lg text-surface-400 hover:text-surface-200 hover:bg-surface-700 cursor-pointer">
+            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
             </svg>
           </button>
@@ -415,38 +426,38 @@ function SupplierFormModal({ supplier, initialBusiness, departments, onSave, onC
           <div className="mb-4 p-3 rounded-lg bg-danger-500/10 border border-danger-500/30 text-danger-400 text-sm">{error}</div>
         )}
 
-        <form onSubmit={handleSubmit} className="space-y-3.5">
-          {/* Name */}
-          <div>
-            <label className="block text-xs font-semibold text-surface-300 mb-1">
-              Supplier Name <span className="text-danger-400">*</span>
-            </label>
-            <input
-              type="text"
-              value={form.name}
-              onChange={e => setField('name', e.target.value)}
-              className="form-input"
-              placeholder="e.g. San Miguel Foods, BBQ Sticks Wholesale, Ate Rosa Meat"
-              required
-            />
-          </div>
+        <form onSubmit={handleSubmit} className="space-y-2.5">
+          {/* Name & Department (2-col) */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div>
+              <label className="block text-[11px] font-semibold text-surface-300 mb-1">
+                Supplier Name <span className="text-danger-400">*</span>
+              </label>
+              <input
+                type="text"
+                value={form.name}
+                onChange={e => setField('name', e.target.value)}
+                className="form-input text-xs"
+                placeholder="e.g. San Miguel Foods, Ate Rosa"
+                required
+              />
+            </div>
 
-          {/* Business Department */}
-          <div>
-            <label className="block text-xs font-semibold text-surface-300 mb-1">
-              Business Department
-            </label>
-            <select
-              value={form.business_type ?? 'all'}
-              onChange={e => setField('business_type', e.target.value)}
-              className="form-input"
-            >
-              <option value="all">All Businesses (General Supplier)</option>
-              {departments.map(d => (
-                <option key={d.id} value={d.id}>{d.name}</option>
-              ))}
-            </select>
-            <span className="text-[10px] text-surface-500 mt-1 block">Scope supplier to a specific business department or store-wide</span>
+            <div>
+              <label className="block text-[11px] font-semibold text-surface-300 mb-1">
+                Business Department
+              </label>
+              <select
+                value={form.business_type ?? 'all'}
+                onChange={e => setField('business_type', e.target.value)}
+                className="form-input text-xs"
+              >
+                <option value="all">All Businesses (General)</option>
+                {departments.map(d => (
+                  <option key={d.id} value={d.id}>{d.name}</option>
+                ))}
+              </select>
+            </div>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -540,8 +551,6 @@ function SupplierFormModal({ supplier, initialBusiness, departments, onSave, onC
             </button>
           </div>
         </form>
-      </div>
-    </div>,
-    document.body
+    </AnchoredPopover>
   );
 }

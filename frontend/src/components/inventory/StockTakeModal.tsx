@@ -8,6 +8,7 @@ import { useState, useMemo } from 'react';
 import type { Product } from '../../types/product';
 import { setProductStock } from '../../db/productRepository';
 import { useAuthStore } from '../../features/security/authStore';
+import { showToast } from '../../utils/uiFeedback';
 import { formatCurrency } from '../../utils/currency';
 import { ProductImage } from '../common/ProductImage';
 
@@ -116,7 +117,7 @@ export function StockTakeModal({
       onClose();
     } catch (err) {
       console.error('Stock take reconciliation failed:', err);
-      alert('Failed to reconcile stock take.');
+      showToast('Failed to reconcile stock take.', 'error');
     } finally {
       setSubmitting(false);
     }

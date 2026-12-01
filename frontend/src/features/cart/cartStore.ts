@@ -6,7 +6,7 @@
 
 import { create } from 'zustand';
 import type { CartItem } from '../../types/sale';
-import type { Product } from '../../types/product';
+import { resolveTierPrice, type Product } from '../../types/product';
 
 export interface ParkedCart {
   id: string;
@@ -130,12 +130,23 @@ export const useCartStore = create<CartState>((set, get) => ({
     set((state) => {
       const newItems = state.items.map(item => {
         if (!item.wholesale_price || item.wholesale_price === item.retail_price) return item;
-        const newUnitPrice = isWholesale ? item.wholesale_price : (item.retail_price ?? item.unit_price);
+        const baseRetail = item.retail_price ?? item.unit_price;
+        if (isWholesale) {
+          return {
+            ...item,
+            is_wholesale: true,
+            unit_price: item.wholesale_price,
+            active_tier_min_qty: null,
+            line_total: parseFloat((item.quantity * item.wholesale_price).toFixed(2)),
+          };
+        }
+        const resolved = resolveTierPrice(baseRetail, item.price_tiers, item.quantity);
         return {
           ...item,
-          is_wholesale: isWholesale,
-          unit_price: newUnitPrice,
-          line_total: parseFloat((item.quantity * newUnitPrice).toFixed(2)),
+          is_wholesale: false,
+          unit_price: resolved.unitPrice,
+          active_tier_min_qty: resolved.appliedMinQty,
+          line_total: parseFloat((item.quantity * resolved.unitPrice).toFixed(2)),
         };
       });
       return { isWholesaleMode: isWholesale, items: newItems };
@@ -152,12 +163,23 @@ export const useCartStore = create<CartState>((set, get) => ({
         if (item.product_id !== productId) return item;
         if (!item.wholesale_price || item.wholesale_price === item.retail_price) return item;
         const willBeWholesale = !item.is_wholesale;
-        const newUnitPrice = willBeWholesale ? item.wholesale_price : (item.retail_price ?? item.unit_price);
+        const baseRetail = item.retail_price ?? item.unit_price;
+        if (willBeWholesale) {
+          return {
+            ...item,
+            is_wholesale: true,
+            unit_price: item.wholesale_price,
+            active_tier_min_qty: null,
+            line_total: parseFloat((item.quantity * item.wholesale_price).toFixed(2)),
+          };
+        }
+        const resolved = resolveTierPrice(baseRetail, item.price_tiers, item.quantity);
         return {
           ...item,
-          is_wholesale: willBeWholesale,
-          unit_price: newUnitPrice,
-          line_total: parseFloat((item.quantity * newUnitPrice).toFixed(2)),
+          is_wholesale: false,
+          unit_price: resolved.unitPrice,
+          active_tier_min_qty: resolved.appliedMinQty,
+          line_total: parseFloat((item.quantity * resolved.unitPrice).toFixed(2)),
         };
       }),
     }));
@@ -167,37 +189,50 @@ export const useCartStore = create<CartState>((set, get) => ({
     set((state) => {
       const hasWholesalePrice = !!product.reseller_price && product.reseller_price > 0;
       const isWholesale = state.isWholesaleMode && hasWholesalePrice;
-      const unitPrice = isWholesale ? (product.reseller_price ?? product.selling_price) : product.selling_price;
+      const tiers = product.price_tiers;
       const existing = state.items.find(i => i.product_id === product.id);
 
       if (existing) {
         const newQty = existing.quantity + quantity;
+        const baseRetail = existing.retail_price ?? product.selling_price;
+        const resolved = existing.is_wholesale
+          ? { unitPrice: existing.wholesale_price ?? existing.unit_price, appliedMinQty: null }
+          : resolveTierPrice(baseRetail, existing.price_tiers ?? tiers, newQty);
         return {
           items: state.items.map(i =>
             i.product_id === product.id
               ? {
                   ...i,
                   quantity: newQty,
-                  line_total: parseFloat((newQty * i.unit_price).toFixed(2)),
+                  price_tiers: i.price_tiers ?? tiers,
+                  unit_price: resolved.unitPrice,
+                  active_tier_min_qty: resolved.appliedMinQty,
+                  line_total: parseFloat((newQty * resolved.unitPrice).toFixed(2)),
                 }
               : i
           ),
         };
       }
 
+      const resolved = isWholesale
+        ? { unitPrice: product.reseller_price ?? product.selling_price, appliedMinQty: null }
+        : resolveTierPrice(product.selling_price, tiers, quantity);
+
       const newItem: CartItem = {
         product_id: product.id,
         product_name: product.name,
         product_sku: product.sku,
-        unit_price: unitPrice,
+        unit_price: resolved.unitPrice,
         unit_cost: product.cost_price,
         quantity,
-        line_total: parseFloat((quantity * unitPrice).toFixed(2)),
+        line_total: parseFloat((quantity * resolved.unitPrice).toFixed(2)),
         image_path: product.image_path,
         sell_by_weight: false,
         is_wholesale: isWholesale,
         retail_price: product.selling_price,
         wholesale_price: hasWholesalePrice ? product.reseller_price : product.selling_price,
+        price_tiers: tiers,
+        active_tier_min_qty: resolved.appliedMinQty,
       };
 
       return { items: [...state.items, newItem] };
@@ -211,8 +246,11 @@ export const useCartStore = create<CartState>((set, get) => ({
     set((state) => {
       const hasWholesalePrice = !!product.reseller_price && product.reseller_price > 0;
       const isWholesale = state.isWholesaleMode && hasWholesalePrice;
-      const unitPrice = isWholesale ? (product.reseller_price ?? product.selling_price) : product.selling_price;
-      const lineTotal = parseFloat((weightKg * unitPrice).toFixed(2));
+      const tiers = product.price_tiers;
+      const resolved = isWholesale
+        ? { unitPrice: product.reseller_price ?? product.selling_price, appliedMinQty: null }
+        : resolveTierPrice(product.selling_price, tiers, weightKg);
+      const lineTotal = parseFloat((weightKg * resolved.unitPrice).toFixed(2));
 
       // Replace existing entry (re-weigh overwrites previous weight for same product)
       const existing = state.items.find(i => i.product_id === product.id);
@@ -224,6 +262,9 @@ export const useCartStore = create<CartState>((set, get) => ({
                   ...i,
                   quantity: weightKg,
                   weight_kg: weightKg,
+                  price_tiers: i.price_tiers ?? tiers,
+                  unit_price: resolved.unitPrice,
+                  active_tier_min_qty: resolved.appliedMinQty,
                   line_total: lineTotal,
                 }
               : i
@@ -235,7 +276,7 @@ export const useCartStore = create<CartState>((set, get) => ({
         product_id: product.id,
         product_name: product.name,
         product_sku: product.sku,
-        unit_price: unitPrice,
+        unit_price: resolved.unitPrice,
         unit_cost: product.cost_price,
         quantity: weightKg,       // decimal allowed
         line_total: lineTotal,
@@ -246,6 +287,8 @@ export const useCartStore = create<CartState>((set, get) => ({
         is_wholesale: isWholesale,
         retail_price: product.selling_price,
         wholesale_price: hasWholesalePrice ? product.reseller_price : product.selling_price,
+        price_tiers: tiers,
+        active_tier_min_qty: resolved.appliedMinQty,
       };
 
       return { items: [...state.items, newItem] };
@@ -264,31 +307,42 @@ export const useCartStore = create<CartState>((set, get) => ({
       return;
     }
     set((state) => ({
-      items: state.items.map(i =>
-        i.product_id === productId
-          ? {
-              ...i,
-              quantity,
-              line_total: parseFloat((quantity * i.unit_price).toFixed(2)),
-              // For weight items, keep weight_kg in sync
-              weight_kg: i.sell_by_weight ? quantity : i.weight_kg,
-            }
-          : i
-      ),
+      items: state.items.map(i => {
+        if (i.product_id !== productId) return i;
+        const baseRetail = i.retail_price ?? i.unit_price;
+        const resolved = i.is_wholesale
+          ? { unitPrice: i.wholesale_price ?? i.unit_price, appliedMinQty: null }
+          : resolveTierPrice(baseRetail, i.price_tiers, quantity);
+        return {
+          ...i,
+          quantity,
+          unit_price: resolved.unitPrice,
+          active_tier_min_qty: resolved.appliedMinQty,
+          line_total: parseFloat((quantity * resolved.unitPrice).toFixed(2)),
+          // For weight items, keep weight_kg in sync
+          weight_kg: i.sell_by_weight ? quantity : i.weight_kg,
+        };
+      }),
     }));
   },
 
   incrementItem: (productId: number) => {
     set((state) => ({
-      items: state.items.map(i =>
-        i.product_id === productId && !i.sell_by_weight
-          ? {
-              ...i,
-              quantity: i.quantity + 1,
-              line_total: parseFloat(((i.quantity + 1) * i.unit_price).toFixed(2)),
-            }
-          : i
-      ),
+      items: state.items.map(i => {
+        if (i.product_id !== productId || i.sell_by_weight) return i;
+        const newQty = i.quantity + 1;
+        const baseRetail = i.retail_price ?? i.unit_price;
+        const resolved = i.is_wholesale
+          ? { unitPrice: i.wholesale_price ?? i.unit_price, appliedMinQty: null }
+          : resolveTierPrice(baseRetail, i.price_tiers, newQty);
+        return {
+          ...i,
+          quantity: newQty,
+          unit_price: resolved.unitPrice,
+          active_tier_min_qty: resolved.appliedMinQty,
+          line_total: parseFloat((newQty * resolved.unitPrice).toFixed(2)),
+        };
+      }),
     }));
   },
 
@@ -299,15 +353,21 @@ export const useCartStore = create<CartState>((set, get) => ({
       get().removeItem(productId);
     } else {
       set((state) => ({
-        items: state.items.map(i =>
-          i.product_id === productId
-            ? {
-                ...i,
-                quantity: i.quantity - 1,
-                line_total: parseFloat(((i.quantity - 1) * i.unit_price).toFixed(2)),
-              }
-            : i
-        ),
+        items: state.items.map(i => {
+          if (i.product_id !== productId) return i;
+          const newQty = i.quantity - 1;
+          const baseRetail = i.retail_price ?? i.unit_price;
+          const resolved = i.is_wholesale
+            ? { unitPrice: i.wholesale_price ?? i.unit_price, appliedMinQty: null }
+            : resolveTierPrice(baseRetail, i.price_tiers, newQty);
+          return {
+            ...i,
+            quantity: newQty,
+            unit_price: resolved.unitPrice,
+            active_tier_min_qty: resolved.appliedMinQty,
+            line_total: parseFloat((newQty * resolved.unitPrice).toFixed(2)),
+          };
+        }),
       }));
     }
   },

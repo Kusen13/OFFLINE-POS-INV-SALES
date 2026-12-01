@@ -13,6 +13,7 @@
 
 import { useState, useEffect, useMemo } from 'react';
 import { formatCurrency } from '../../utils/currency';
+import { AnchoredPopover } from '../../components/common/AnchoredPopover';
 import { getAllCustomers, getCustomerWithLedger, saveCustomer, recordCustomerPayment } from '../../db/customerRepository';
 import { api } from '../../api/client';
 import type { Customer, CustomerLedgerEntry } from '../../types/customer';
@@ -219,7 +220,7 @@ export function CustomersPage() {
       showToast(editingCustomer ? 'Customer information updated' : 'Customer successfully registered');
       loadCustomers();
     } catch (err: any) {
-      alert('Error: ' + err.message);
+      showToast('Error: ' + err.message);
     } finally {
       setIsSubmitting(false);
     }
@@ -239,7 +240,7 @@ export function CustomersPage() {
     if (!payingCustomer) return;
     const amt = parseFloat(paymentAmount);
     if (!amt || amt <= 0) {
-      alert('Please enter a valid payment amount');
+      showToast('Please enter a valid payment amount');
       return;
     }
 
@@ -261,7 +262,7 @@ export function CustomersPage() {
       showToast(`Payment recorded: ₱${amt.toFixed(2)} for ${payingCustomer.name}!`);
       loadCustomers();
     } catch (err: any) {
-      alert('Payment error: ' + err.message);
+      showToast('Payment error: ' + err.message);
     } finally {
       setIsSubmitting(false);
     }
@@ -282,7 +283,7 @@ export function CustomersPage() {
     navigator.clipboard.writeText(text).then(() => {
       showToast(`Payment reminder copied for ${c.name}! Ready to paste into SMS or chat.`);
     }).catch(() => {
-      alert(text);
+      showToast('Could not access clipboard. Please copy manually from the ledger.');
     });
   }
 
@@ -316,7 +317,7 @@ export function CustomersPage() {
     navigator.clipboard.writeText(text).then(() => {
       showToast(`Account statement copied for ${c.name}! Ready to paste.`);
     }).catch(() => {
-      alert(text);
+      showToast('Could not access clipboard. Please try again.');
     });
   }
 
@@ -346,12 +347,12 @@ export function CustomersPage() {
     navigator.clipboard.writeText(text).then(() => {
       showToast(`Payment receipt copied to clipboard!`);
     }).catch(() => {
-      alert(text);
+      showToast('Could not access clipboard. Please try again.');
     });
   }
 
   return (
-    <div className="flex-1 min-h-0 flex flex-col space-y-1.5 sm:space-y-2 animate-fade-in pb-16 lg:pb-0">
+    <div className="flex-1 min-h-0 flex flex-col space-y-1.5 sm:space-y-2 animate-fade-in">
       {/* Toast Notification */}
       {notification && (
         <div className="fixed top-4 right-4 z-50 bg-emerald-600 text-white font-semibold px-4 py-2.5 rounded-xl shadow-xl flex items-center gap-2 animate-bounce text-xs sm:text-sm">
@@ -359,9 +360,9 @@ export function CustomersPage() {
         </div>
       )}
 
-      {/* ── ROW 1: Title + Filter Pills + Refresh + New Customer ── */}
-      <div className="flex-shrink-0 flex items-center justify-between gap-1.5 flex-nowrap overflow-x-auto no-scrollbar">
-        <div className="flex items-center gap-1.5 shrink-0">
+      {/* ── ROW 1: Title + Filter Pills + New Customer ── */}
+      <div className="flex-shrink-0 flex flex-col sm:flex-row sm:items-center justify-between gap-1.5">
+        <div className="flex items-center justify-between sm:justify-start gap-1.5 w-full sm:w-auto min-w-0">
           <span className="text-sm font-bold text-surface-100 whitespace-nowrap shrink-0 flex items-center gap-1.5">
             <svg className="w-4 h-4 text-primary-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z" />
@@ -369,8 +370,20 @@ export function CustomersPage() {
             Credit & Receivables
           </span>
 
-          {/* Filter Pills */}
-          <div className="flex items-center bg-surface-900/80 border border-surface-800/50 rounded-lg p-0.5 shrink-0">
+          {/* Mobile Primary CTA inline with Title */}
+          <button
+            type="button"
+            onClick={() => handleOpenAddEdit()}
+            className="sm:hidden h-7 px-3 rounded-lg bg-primary-600 hover:bg-primary-500 text-white text-[11px] font-semibold transition-colors shadow-xs flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
+            </svg>
+            <span>New Customer</span>
+          </button>
+
+          {/* Desktop Filter Pills */}
+          <div className="hidden sm:flex items-center bg-surface-900/80 border border-surface-800/50 rounded-lg p-0.5 overflow-x-auto no-scrollbar max-w-full">
             <button
               type="button"
               onClick={() => setFilter('all')}
@@ -410,18 +423,47 @@ export function CustomersPage() {
           </div>
         </div>
 
-        <div className="flex items-center gap-1.5 shrink-0">
+        {/* Mobile Full-Width Filter Pills */}
+        <div className="grid grid-cols-4 sm:hidden items-center bg-surface-900/80 border border-surface-800/50 rounded-lg p-0.5 w-full gap-0.5">
           <button
             type="button"
-            onClick={() => loadCustomers()}
-            className="h-7 px-2.5 rounded-lg bg-surface-800 hover:bg-surface-700 text-surface-300 border border-surface-800/40 text-[11px] font-semibold transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 shadow-xs cursor-pointer"
-            title="Refresh"
+            onClick={() => setFilter('all')}
+            className={`h-6 px-1 rounded text-[10px] font-bold transition-all cursor-pointer whitespace-nowrap text-center truncate ${
+              filter === 'all' ? 'bg-primary-600 text-white shadow-xs' : 'text-surface-400 hover:text-surface-200'
+            }`}
           >
-            <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
-            </svg>
-            <span className="hidden sm:inline">Refresh</span>
+            All ({customers.length})
           </button>
+          <button
+            type="button"
+            onClick={() => setFilter('debtors')}
+            className={`h-6 px-1 rounded text-[10px] font-bold transition-all cursor-pointer whitespace-nowrap text-center truncate ${
+              filter === 'debtors' ? 'bg-rose-600 text-white shadow-xs' : 'text-surface-400 hover:text-surface-200'
+            }`}
+          >
+            Debt ({debtorCount})
+          </button>
+          <button
+            type="button"
+            onClick={() => setFilter('settled')}
+            className={`h-6 px-1 rounded text-[10px] font-bold transition-all cursor-pointer whitespace-nowrap text-center truncate ${
+              filter === 'settled' ? 'bg-emerald-600 text-white shadow-xs' : 'text-surface-400 hover:text-surface-200'
+            }`}
+          >
+            Paid ({settledCount})
+          </button>
+          <button
+            type="button"
+            onClick={() => setFilter('overdue')}
+            className={`h-6 px-1 rounded text-[10px] font-bold transition-all cursor-pointer whitespace-nowrap text-center truncate ${
+              filter === 'overdue' ? 'bg-rose-600 text-white shadow-xs' : 'text-rose-400/80 hover:text-rose-300'
+            }`}
+          >
+            30d+ ({agingAnalysis.overdueCount})
+          </button>
+        </div>
+
+        <div className="hidden sm:flex items-center gap-1.5 shrink-0">
           <button
             type="button"
             onClick={() => handleOpenAddEdit()}
@@ -430,7 +472,7 @@ export function CustomersPage() {
             <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
             </svg>
-            <span>+ New Customer</span>
+            <span>New Customer</span>
           </button>
         </div>
       </div>
@@ -444,9 +486,9 @@ export function CustomersPage() {
         />
       </div>
 
-      {/* ── ROW 2: Search + KPI Ribbon ── */}
-      <div className="flex-shrink-0 flex items-center gap-1.5 flex-nowrap overflow-x-auto no-scrollbar">
-        <div className="relative flex-1 min-w-[130px] max-w-xs">
+      {/* ── ROW 2: Search + Single-Line Scrollable KPI Ribbon ── */}
+      <div className="flex-shrink-0 flex flex-col sm:flex-row sm:items-center gap-1.5">
+        <div className="relative flex-1 min-w-[130px] sm:max-w-xs">
           <svg className="absolute left-2 top-1/2 -translate-y-1/2 w-3 h-3 text-surface-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
           </svg>
@@ -458,6 +500,7 @@ export function CustomersPage() {
             className="w-full h-7 pl-7 pr-3 text-[11px] rounded-lg bg-surface-900/80 border border-surface-800/50 text-surface-100 placeholder-surface-500 focus:outline-none focus:border-primary-500"
           />
         </div>
+        <div className="flex items-center gap-1 flex-wrap">
         <span className="h-7 px-2 rounded-lg bg-surface-850/70 border border-surface-800/40 flex items-center gap-1 text-[10px] font-bold shrink-0">
           <span className="text-surface-400">Total Receivables</span>
           <span className="text-rose-400">{formatCurrency(totalReceivables)}</span>
@@ -470,11 +513,11 @@ export function CustomersPage() {
           <span className="text-surface-400">Settled</span>
           <span className="text-emerald-400">{settledCount}</span>
         </span>
-        <span className="h-7 px-2 rounded-lg bg-surface-850/70 border border-surface-800/40 flex items-center gap-1 text-[10px] font-bold shrink-0" title="Receivables 0-15 days old">
+        <span className="hidden sm:flex h-7 px-2 rounded-lg bg-surface-850/70 border border-surface-800/40 items-center gap-1 text-[10px] font-bold shrink-0" title="Receivables 0-15 days old">
           <span className="text-surface-400">0-15d:</span>
           <span className="text-emerald-400">{formatCurrency(agingAnalysis.current)}</span>
         </span>
-        <span className="h-7 px-2 rounded-lg bg-surface-850/70 border border-surface-800/40 flex items-center gap-1 text-[10px] font-bold shrink-0" title="Receivables 16-30 days old">
+        <span className="hidden sm:flex h-7 px-2 rounded-lg bg-surface-850/70 border border-surface-800/40 items-center gap-1 text-[10px] font-bold shrink-0" title="Receivables 16-30 days old">
           <span className="text-surface-400">16-30d:</span>
           <span className="text-amber-400">{formatCurrency(agingAnalysis.attention)}</span>
         </span>
@@ -482,10 +525,11 @@ export function CustomersPage() {
           <span className="text-rose-400">30d+ Overdue:</span>
           <span className="text-rose-300 font-extrabold">{formatCurrency(agingAnalysis.overdue)}</span>
         </span>
+        </div>
       </div>
 
       {/* Main Table Container */}
-      <div className="flex-1 min-h-0 bg-surface-850/60 rounded-xl border border-surface-800/40 flex flex-col overflow-hidden shadow-xs">
+      <div className="flex-1 min-h-[240px] sm:min-h-0 bg-surface-850/60 rounded-xl border border-surface-800/40 flex flex-col overflow-hidden shadow-xs">
         {loading ? (
           <div className="flex-1 min-h-0 flex items-center justify-center py-16">
             <div className="flex flex-col items-center gap-2">
@@ -505,16 +549,16 @@ export function CustomersPage() {
           </div>
         ) : (
           <div className="flex-1 min-h-0 overflow-y-auto overflow-x-auto">
-            <table className="w-full text-left border-collapse min-w-[780px] whitespace-nowrap">
+            <table className="w-full text-left border-collapse">
               <thead className="sticky top-0 bg-surface-900 border-b border-surface-800/60 z-10 shadow-xs">
                 <tr className="text-[11px] font-bold text-surface-400 uppercase tracking-wider">
-                  <th className="py-2 px-3">Customer Name</th>
-                  <th className="py-2 px-3">Department</th>
-                  <th className="py-2 px-3">Contact & Address</th>
-                  <th className="py-2 px-3 text-right">Balance</th>
-                  <th className="py-2 px-3 text-right">Credit Limit</th>
-                  <th className="py-2 px-3">Notes</th>
-                  <th className="py-2 px-3 text-center">Actions</th>
+                  <th className="py-2 px-2.5 sm:px-3">Customer Name</th>
+                  <th className="py-2 px-3 hidden lg:table-cell">Department</th>
+                  <th className="py-2 px-3 hidden sm:table-cell">Contact & Address</th>
+                  <th className="py-2 px-2 sm:px-3 text-right">Balance</th>
+                  <th className="py-2 px-3 text-right hidden lg:table-cell">Credit Limit</th>
+                  <th className="py-2 px-3 hidden lg:table-cell">Notes</th>
+                  <th className="py-2 px-2 sm:px-3 text-center">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-surface-800/60 text-sm">
@@ -527,22 +571,25 @@ export function CustomersPage() {
                     return (
                       <tr key={c.id} className="hover:bg-surface-800/30 transition-colors">
                         {/* Name */}
-                        <td className="py-3.5 px-4 font-bold text-surface-100">
-                          <div className="flex items-center gap-2.5">
-                            <div className={`w-8 h-8 rounded-full flex items-center justify-center font-black text-xs ${
+                        <td className="py-2 sm:py-3.5 px-2 sm:px-3 font-bold text-surface-100 max-w-[140px] sm:max-w-[155px] lg:max-w-none">
+                          <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
+                            <div className={`w-6 h-6 sm:w-8 sm:h-8 rounded-full flex items-center justify-center font-black text-[10px] sm:text-xs shrink-0 ${
                               hasDebt ? 'bg-rose-500/20 text-rose-300 border border-rose-500/30' : 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
                             }`}>
                               {c.name.charAt(0).toUpperCase()}
                             </div>
-                            <div>
-                              <span className="font-bold text-surface-100">{c.name}</span>
+                            <div className="min-w-0">
+                              <span className="font-bold text-surface-100 text-xs sm:text-sm truncate block">{c.name}</span>
+                              <span className="sm:hidden text-[10px] font-normal text-surface-400 truncate block">
+                                {c.phone || (dept ? dept.name : 'All')}{c.credit_limit > 0 ? ` • Lim: ${formatCurrency(c.credit_limit)}` : ''}
+                              </span>
                               {(c.loyalty_points ?? 0) > 0 && (
-                                <span className="ml-2 text-[10px] px-1.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/40 font-semibold inline-flex items-center gap-0.5">
+                                <span className="ml-1 text-[10px] px-1.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/40 font-semibold inline-flex items-center gap-0.5">
                                   {c.loyalty_points} pts
                                 </span>
                               )}
                               {isOverLimit && (
-                                <span className="ml-2 text-[10px] px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-300 border border-rose-500/40 font-semibold">
+                                <span className="ml-1 text-[10px] px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-300 border border-rose-500/40 font-semibold">
                                   Over Limit!
                                 </span>
                               )}
@@ -551,36 +598,36 @@ export function CustomersPage() {
                         </td>
 
                         {/* Department */}
-                        <td className="py-3.5 px-3">
+                        <td className="py-3.5 px-3 hidden lg:table-cell">
                           <span className="text-[10px] px-2 py-0.5 rounded bg-surface-800 text-surface-300 border border-surface-800/60 font-semibold whitespace-nowrap">
                             {dept ? dept.name : 'All Businesses'}
                           </span>
                         </td>
 
                         {/* Phone & Address */}
-                        <td className="py-3.5 px-4 text-xs text-surface-300">
-                          <div>{c.phone || <span className="text-surface-500">—</span>}</div>
-                          <div className="text-surface-400 text-[11px] truncate max-w-xs">{c.address || ''}</div>
+                        <td className="py-3.5 px-2.5 text-xs text-surface-300 hidden sm:table-cell max-w-[125px] lg:max-w-xs">
+                          <div className="truncate">{c.phone || <span className="text-surface-500">—</span>}</div>
+                          <div className="text-surface-400 text-[11px] truncate">{c.address || ''}</div>
                         </td>
 
                         {/* Balance + Aging Badge */}
-                        <td className="py-2.5 px-3 text-right font-mono">
-                          <div className="flex items-center justify-end gap-1.5">
-                            <span className={`font-black text-sm sm:text-base ${hasDebt ? 'text-rose-400' : 'text-emerald-400'}`}>
+                        <td className="py-2 sm:py-2.5 px-1.5 sm:px-3 text-right font-mono whitespace-nowrap">
+                          <div className="flex flex-col sm:flex-row items-end sm:items-center justify-end gap-0.5 sm:gap-1.5">
+                            <span className={`font-black text-xs sm:text-base ${hasDebt ? 'text-rose-400' : 'text-emerald-400'}`}>
                               {formatCurrency(c.current_balance)}
                             </span>
                             {hasDebt && (() => {
                               const d = new Date(c.updated_at || c.created_at);
                               const days = Math.max(0, Math.floor((Date.now() - d.getTime()) / (1000 * 60 * 60 * 24)));
                               return (
-                                <span className={`text-[9px] px-1.5 py-0.2 rounded font-bold border ${
+                                <span className={`text-[9px] px-1.5 py-0.2 rounded font-bold border whitespace-nowrap ${
                                   days > 30
                                     ? 'bg-rose-500/20 text-rose-300 border-rose-500/40 animate-pulse'
                                     : days > 15
                                     ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
                                     : 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
                                 }`}>
-                                  {days > 30 ? `${days}d Overdue` : days > 15 ? `${days}d Due Soon` : `${days}d Current`}
+                                  {days > 30 ? `${days}d Overdue` : days > 15 ? `${days}d Due` : `${days}d`}
                                 </span>
                               );
                             })()}
@@ -588,7 +635,7 @@ export function CustomersPage() {
                         </td>
 
                         {/* Credit Limit */}
-                        <td className="py-3.5 px-4 text-right font-mono text-xs text-surface-400">
+                        <td className="py-3.5 px-4 text-right font-mono text-xs text-surface-400 hidden md:table-cell">
                           <div>{c.credit_limit > 0 ? formatCurrency(c.credit_limit) : 'No limit'}</div>
                           {c.credit_limit > 0 && (
                             <div className="w-20 ml-auto bg-surface-700 h-1.5 rounded-full overflow-hidden mt-1">
@@ -601,20 +648,20 @@ export function CustomersPage() {
                         </td>
 
                         {/* Notes */}
-                        <td className="py-3.5 px-4 text-xs text-surface-400 max-w-[150px] truncate">
+                        <td className="py-3.5 px-4 text-xs text-surface-400 max-w-[150px] truncate hidden lg:table-cell">
                           {c.notes || <span className="text-surface-600">—</span>}
                         </td>
 
                         {/* Actions */}
-                        <td className="py-2.5 px-3">
-                          <div className="flex items-center justify-center gap-1">
+                        <td className="py-2 sm:py-2.5 px-1 sm:px-3">
+                          <div className="flex items-center justify-end sm:justify-center gap-1">
                             {hasDebt && (
                               <button
                                 onClick={() => handleOpenPay(c)}
-                                className="h-7 px-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-xs shadow-xs transition-all flex items-center gap-1 cursor-pointer active:scale-95 shrink-0"
+                                className="h-7 px-1.5 sm:px-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-[10px] sm:text-xs shadow-xs transition-all flex items-center gap-0.5 sm:gap-1 cursor-pointer active:scale-95 shrink-0"
                                 title="Record Debt Payment"
                               >
-                                <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <svg className="hidden sm:block w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 9V7a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2m2 4h10a2 2 0 002-2v-6a2 2 0 00-2-2H9a2 2 0 00-2 2v6a2 2 0 002 2zm7-5a2 2 0 11-4 0 2 2 0 014 0z" />
                                 </svg>
                                 <span>Pay</span>
@@ -623,7 +670,7 @@ export function CustomersPage() {
                             {hasDebt && (
                               <button
                                 onClick={() => handleCopyReminder(c)}
-                                className="h-7 px-2 rounded-lg bg-surface-800 hover:bg-surface-700 text-amber-300 border border-amber-500/30 text-xs font-medium transition-all flex items-center gap-1 cursor-pointer active:scale-95 shrink-0"
+                                className="hidden sm:flex h-7 px-2 rounded-lg bg-surface-800 hover:bg-surface-700 text-amber-300 border border-amber-500/30 text-xs font-medium transition-all items-center gap-1 cursor-pointer active:scale-95 shrink-0"
                                 title="Copy Reminder for SMS / Messenger"
                               >
                                 <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -634,7 +681,7 @@ export function CustomersPage() {
                             )}
                             <button
                               onClick={() => handleOpenLedger(c)}
-                              className="h-7 px-2 rounded-lg bg-surface-800 hover:bg-surface-700 text-sky-400 border border-surface-800/80 text-xs font-medium transition-colors flex items-center gap-1 cursor-pointer active:scale-95 shrink-0"
+                              className="w-7 h-7 sm:w-auto sm:px-2 rounded-lg bg-surface-800 hover:bg-surface-700 text-sky-400 border border-surface-800/80 text-xs font-medium transition-colors flex items-center justify-center gap-1 cursor-pointer active:scale-95 shrink-0"
                               title="Customer Ledger Statement"
                             >
                               <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -662,16 +709,21 @@ export function CustomersPage() {
         )}
       </div>
 
-      {/* ── MODAL: RECORD DEBT PAYMENT ────────────────────────────────────── */}
-      {payingCustomer && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm animate-fade-in">
-          <div className="w-full max-w-md bg-surface-900 border border-surface-800/80 rounded-2xl shadow-2xl overflow-hidden">
-            <div className="px-5 py-4 bg-emerald-950/70 border-b border-emerald-500/30 flex items-center justify-between">
+      {/* ── ANCHORED POPOVER: RECORD DEBT PAYMENT ────────────────────────────────────── */}
+      <AnchoredPopover
+        isOpen={Boolean(payingCustomer)}
+        onClose={() => setPayingCustomer(null)}
+        width={380}
+        className="p-0 overflow-hidden"
+      >
+        {payingCustomer && (
+          <div>
+            <div className="px-4 py-3 bg-emerald-950/70 border-b border-emerald-500/30 flex items-center justify-between">
               <div>
-                <span className="text-xs font-bold text-emerald-400 uppercase tracking-wider">Debt Collection</span>
-                <h3 className="text-lg font-bold text-surface-50 mt-0.5">Record Payment: {payingCustomer.name}</h3>
+                <span className="text-[10px] font-bold text-emerald-400 uppercase tracking-wider">Debt Collection</span>
+                <h3 className="text-sm font-bold text-surface-50 mt-0.5">Record Payment: {payingCustomer.name}</h3>
               </div>
-              <button onClick={() => setPayingCustomer(null)} className="p-1 rounded-lg text-surface-400 hover:text-surface-200 cursor-pointer">
+              <button type="button" onClick={() => setPayingCustomer(null)} className="p-1 rounded-lg text-surface-400 hover:text-surface-200 cursor-pointer">
                 <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" /></svg>
               </button>
             </div>
@@ -713,7 +765,7 @@ export function CustomersPage() {
               </div>
 
               {/* Quick Preset Buttons */}
-              <div className="grid grid-cols-4 gap-1.5">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
                 {[50, 100, 200, 500].map(amt => (
                   <button
                     key={amt}
@@ -806,13 +858,18 @@ export function CustomersPage() {
               </div>
             </form>
           </div>
-        </div>
-      )}
+        )}
+      </AnchoredPopover>
 
-      {/* ── MODAL: PAYMENT RECEIPT ────────────────────────────────────────── */}
-      {lastPaymentReceipt && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm animate-fade-in">
-          <div className="w-full max-w-sm bg-surface-900 border border-surface-800/80 rounded-2xl shadow-2xl p-6 text-center space-y-4">
+      {/* ── ANCHORED POPOVER: PAYMENT RECEIPT ────────────────────────────────────────── */}
+      <AnchoredPopover
+        isOpen={Boolean(lastPaymentReceipt)}
+        onClose={() => setLastPaymentReceipt(null)}
+        width={340}
+        className="text-center space-y-3"
+      >
+        {lastPaymentReceipt && (
+          <>
             <div className="w-12 h-12 mx-auto rounded-full bg-emerald-500/20 text-emerald-400 flex items-center justify-center text-2xl font-bold no-print">
                 <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" /></svg>
             </div>
@@ -888,9 +945,9 @@ export function CustomersPage() {
                 </button>
               </div>
             </div>
-          </div>
-        </div>
-      )}
+          </>
+        )}
+      </AnchoredPopover>
 
       {/* ── MODAL: CUSTOMER STATEMENT & LEDGER ───────────────────── */}
       {ledgerCustomer && (
@@ -985,58 +1042,62 @@ export function CustomersPage() {
         </div>
       )}
 
-      {/* ── MODAL: BAGONG SUKI O I-EDIT ────────────────────────────────────── */}
-      {showAddModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm animate-fade-in">
-          <div className="w-full max-w-md bg-surface-900 border border-surface-800/80 rounded-2xl shadow-2xl overflow-hidden">
-            <div className="px-5 py-4 bg-surface-800/80 border-b border-surface-800/70 flex items-center justify-between">
+      {/* ── ANCHORED POPOVER: BAGONG SUKI O I-EDIT ────────────────────────────────────── */}
+      <AnchoredPopover
+        isOpen={showAddModal}
+        onClose={() => setShowAddModal(false)}
+        width={480}
+        className="p-0 overflow-hidden"
+      >
+            <div className="px-4 py-3 bg-surface-800/80 border-b border-surface-800/70 flex items-center justify-between">
               <div>
-                <span className="text-xs font-bold text-primary-400 uppercase tracking-wider">Customer Management</span>
-                <h3 className="text-lg font-bold text-surface-50 mt-0.5">
+                <span className="text-[10px] font-bold text-primary-400 uppercase tracking-wider">Customer Management</span>
+                <h3 className="text-sm font-bold text-surface-50 mt-0.5">
                   {editingCustomer ? 'Edit Customer Details' : '+ Register New Customer'}
                 </h3>
               </div>
-              <button onClick={() => setShowAddModal(false)} className="p-1 rounded-lg text-surface-400 hover:text-surface-200 cursor-pointer">
+              <button type="button" onClick={() => setShowAddModal(false)} className="p-1 rounded-lg text-surface-400 hover:text-surface-200 cursor-pointer">
                 <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" /></svg>
               </button>
             </div>
 
-            <form onSubmit={handleSaveCustomer} className="p-5 space-y-3.5">
-              <div>
-                <label className="block text-xs font-bold text-surface-300 uppercase mb-1">
-                  Customer Name *
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={formData.name}
-                  onChange={e => setFormData({ ...formData, name: e.target.value })}
-                  placeholder="e.g. Aling Nena, Kuya Jun"
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-surface-800 border border-surface-800/80 text-surface-100 text-sm focus:outline-none focus:border-primary-500"
-                  autoFocus
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-surface-300 uppercase mb-1">
-                  Business Department
-                </label>
-                <select
-                  value={formData.business_type}
-                  onChange={e => setFormData({ ...formData, business_type: e.target.value })}
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-surface-800 border border-surface-800/80 text-surface-100 text-sm focus:outline-none focus:border-primary-500"
-                >
-                  <option value="all">All Businesses (General Customer)</option>
-                  {departments.map(d => (
-                    <option key={d.id} value={d.id}>{d.name}</option>
-                  ))}
-                </select>
-                <span className="text-[10px] text-surface-500 mt-1 block">Scope customer credit accounts to a specific business or store-wide</span>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
+            <form onSubmit={handleSaveCustomer} className="p-4 space-y-2.5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <div>
-                  <label className="block text-xs font-bold text-surface-300 uppercase mb-1">
+                  <label className="block text-[11px] font-bold text-surface-300 uppercase mb-1">
+                    Customer Name *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={formData.name}
+                    onChange={e => setFormData({ ...formData, name: e.target.value })}
+                    placeholder="e.g. Aling Nena, Kuya Jun"
+                    className="w-full px-3 py-1.5 rounded-xl bg-surface-800 border border-surface-800/80 text-surface-100 text-xs focus:outline-none focus:border-primary-500"
+                    autoFocus
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-bold text-surface-300 uppercase mb-1">
+                    Business Department
+                  </label>
+                  <select
+                    value={formData.business_type}
+                    onChange={e => setFormData({ ...formData, business_type: e.target.value })}
+                    className="w-full px-3 py-1.5 rounded-xl bg-surface-800 border border-surface-800/80 text-surface-100 text-xs focus:outline-none focus:border-primary-500"
+                  >
+                    <option value="all">All Businesses (General)</option>
+                    {departments.map(d => (
+                      <option key={d.id} value={d.id}>{d.name}</option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block text-[11px] font-bold text-surface-300 uppercase mb-1">
                     Mobile Number
                   </label>
                   <input
@@ -1044,11 +1105,11 @@ export function CustomersPage() {
                     value={formData.phone}
                     onChange={e => setFormData({ ...formData, phone: e.target.value })}
                     placeholder="09xx-xxx-xxxx"
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-surface-800 border border-surface-800/80 text-surface-100 text-sm focus:outline-none focus:border-primary-500"
+                    className="w-full px-3 py-1.5 rounded-xl bg-surface-800 border border-surface-800/80 text-surface-100 text-xs focus:outline-none focus:border-primary-500"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-surface-300 uppercase mb-1">
+                  <label className="block text-[11px] font-bold text-surface-300 uppercase mb-1">
                     Credit Limit (₱)
                   </label>
                   <input
@@ -1058,55 +1119,72 @@ export function CustomersPage() {
                     value={formData.credit_limit}
                     onChange={e => setFormData({ ...formData, credit_limit: e.target.value })}
                     placeholder="2000"
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-surface-800 border border-surface-800/80 text-surface-100 text-sm font-mono focus:outline-none focus:border-primary-500"
+                    className="w-full px-3 py-1.5 rounded-xl bg-surface-800 border border-surface-800/80 text-surface-100 text-xs font-mono focus:outline-none focus:border-primary-500"
                   />
                 </div>
               </div>
 
-              <div>
-                <label className="block text-xs font-bold text-surface-300 uppercase mb-1">
-                  Address / Area
-                </label>
-                <input
-                  type="text"
-                  value={formData.address}
-                  onChange={e => setFormData({ ...formData, address: e.target.value })}
-                  placeholder="e.g. Kanto St., Purok 2"
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-surface-800 border border-surface-800/80 text-surface-100 text-sm focus:outline-none focus:border-primary-500"
-                />
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block text-[11px] font-bold text-surface-300 uppercase mb-1">
+                    Address / Area
+                  </label>
+                  <input
+                    type="text"
+                    value={formData.address}
+                    onChange={e => setFormData({ ...formData, address: e.target.value })}
+                    placeholder="e.g. Kanto St., Purok 2"
+                    className="w-full px-3 py-1.5 rounded-xl bg-surface-800 border border-surface-800/80 text-surface-100 text-xs focus:outline-none focus:border-primary-500"
+                  />
+                </div>
+
+                {!editingCustomer ? (
+                  <div>
+                    <label className="block text-[11px] font-bold text-amber-400 uppercase mb-1">
+                      Starting Balance (₱)
+                    </label>
+                    <input
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      value={formData.initial_balance}
+                      onChange={e => setFormData({ ...formData, initial_balance: e.target.value })}
+                      placeholder="0.00"
+                      className="w-full px-3 py-1.5 rounded-xl bg-surface-800 border border-surface-800/80 text-surface-100 text-xs font-mono focus:outline-none focus:border-amber-500"
+                    />
+                  </div>
+                ) : (
+                  <div>
+                    <label className="block text-[11px] font-bold text-surface-300 uppercase mb-1">
+                      Notes / Remarks
+                    </label>
+                    <input
+                      type="text"
+                      value={formData.notes}
+                      onChange={e => setFormData({ ...formData, notes: e.target.value })}
+                      placeholder="Optional notes..."
+                      className="w-full px-3 py-1.5 rounded-xl bg-surface-800 border border-surface-800/80 text-surface-100 text-xs focus:outline-none focus:border-primary-500"
+                    />
+                  </div>
+                )}
               </div>
 
               {!editingCustomer && (
                 <div>
-                  <label className="block text-xs font-bold text-amber-400 uppercase mb-1">
-                    Starting Balance (Notebook Carry-over)
+                  <label className="block text-[11px] font-bold text-surface-300 uppercase mb-1">
+                    Notes / Remarks (Optional)
                   </label>
                   <input
-                    type="number"
-                    step="0.01"
-                    min="0"
-                    value={formData.initial_balance}
-                    onChange={e => setFormData({ ...formData, initial_balance: e.target.value })}
-                    placeholder="0.00"
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-surface-800 border border-surface-800/80 text-surface-100 text-sm font-mono focus:outline-none focus:border-amber-500"
+                    type="text"
+                    value={formData.notes}
+                    onChange={e => setFormData({ ...formData, notes: e.target.value })}
+                    placeholder="e.g. Regular wholesale customer, bi-weekly payment..."
+                    className="w-full px-3 py-1.5 rounded-xl bg-surface-800 border border-surface-800/80 text-surface-100 text-xs focus:outline-none focus:border-primary-500"
                   />
                 </div>
               )}
 
-              <div>
-                <label className="block text-xs font-bold text-surface-300 uppercase mb-1">
-                  Notes / Remarks (Optional)
-                </label>
-                <textarea
-                  rows={2}
-                  value={formData.notes}
-                  onChange={e => setFormData({ ...formData, notes: e.target.value })}
-                  placeholder="e.g. Regular wholesale customer, bi-weekly payment..."
-                  className="w-full px-3.5 py-2 rounded-xl bg-surface-800 border border-surface-800/80 text-surface-100 text-sm focus:outline-none focus:border-primary-500 resize-none"
-                />
-              </div>
-
-              <div className="flex gap-2 pt-2">
+              <div className="flex gap-2 pt-1.5">
                 <button
                   type="button"
                   onClick={() => setShowAddModal(false)}
@@ -1123,9 +1201,7 @@ export function CustomersPage() {
                 </button>
               </div>
             </form>
-          </div>
-        </div>
-      )}
+      </AnchoredPopover>
     </div>
   );
 }

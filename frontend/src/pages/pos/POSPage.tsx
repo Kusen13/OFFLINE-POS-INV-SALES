@@ -43,6 +43,7 @@ import { soundEffects } from '../../utils/soundEffects';
 import { isValidImageUrl } from '../../utils/imageCompressor';
 import { deductProductWithVariantFallback } from '../../utils/variantInventory';
 import { ProductImage } from '../../components/common/ProductImage';
+import { AnchoredPopover } from '../../components/common/AnchoredPopover';
 
 type POSView = 'menu' | 'cart' | 'checkout' | 'receipt';
 type DiscountType = 'none' | 'senior_pwd' | 'percent' | 'fixed';
@@ -99,8 +100,10 @@ export function POSPage() {
   const [showScanner, setShowScanner] = useState(false);
   const [showHeldModal, setShowHeldModal] = useState(false);
   const [showParkModal, setShowParkModal] = useState(false);
+  const [parkModalAnchor, setParkModalAnchor] = useState<HTMLElement | null>(null);
   const [parkCustomerName, setParkCustomerName] = useState('');
   const [showCustomModal, setShowCustomModal] = useState(false);
+  const [customModalAnchor, setCustomModalAnchor] = useState<HTMLElement | null>(null);
   const [customName, setCustomName] = useState('');
   const [customPrice, setCustomPrice] = useState('');
 
@@ -455,7 +458,7 @@ export function POSPage() {
       }
     } else {
       soundEffects.playWarningTone();
-      alert(`Barcode not found in catalog: "${raw}". You can punch it via + Custom Item or search for it in the search bar.`);
+      showToast(`Barcode not found: "${raw}". Use + Custom Item or search.`);
     }
   }
 
@@ -482,7 +485,7 @@ export function POSPage() {
     e.preventDefault();
     const price = parseFloat(customPrice);
     if (!customName.trim() || isNaN(price) || price < 0) {
-      alert('Please enter a valid item name and price.');
+      showToast('Please enter a valid item name and price.');
       return;
     }
     addCustomItem(customName.trim(), price, 1);
@@ -834,7 +837,7 @@ export function POSPage() {
         } catch (_) {}
       }
     } catch (err) {
-      alert(err instanceof Error ? err.message : 'Checkout failed');
+      showToast(err instanceof Error ? err.message : 'Checkout failed');
     } finally {
       setProcessing(false);
     }
@@ -1492,7 +1495,7 @@ export function POSPage() {
                   <span className="font-bold text-amber-400">-{formatCurrency(discountAmount)}</span>
                 )}
               </div>
-              <div className="grid grid-cols-4 gap-1.5">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
                 <button
                   type="button"
                   onClick={() => setDiscountType('none')}
@@ -1704,7 +1707,7 @@ export function POSPage() {
                   </div>
                 )}
                 <div className="flex items-center justify-between pt-1 border-t border-surface-800/60">
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex items-center gap-1.5 flex-wrap justify-end">
                     <span className="text-amber-400 font-bold">Loyalty Points:</span>
                     <span className="font-mono font-bold text-surface-100">{selectedCustomer.loyalty_points || 0} pts</span>
                     <span className="text-[10px] text-surface-400">(= {formatCurrency(selectedCustomer.loyalty_points || 0)})</span>
@@ -2199,9 +2202,10 @@ export function POSPage() {
             {items.length > 0 && (
               <button
                 type="button"
-                onClick={() => {
+                onClick={(e) => {
                   const fallback = customerNameInput.trim() || (orderType === 'DINE_IN' && tableNumber.trim() ? `Table ${tableNumber.trim()}` : '');
                   setParkCustomerName(fallback);
+                  setParkModalAnchor(e.currentTarget);
                   setShowParkModal(true);
                 }}
                 className="px-2.5 py-1.5 rounded-lg bg-amber-500/20 text-amber-300 hover:bg-amber-500/30 border border-amber-500/40 text-xs font-semibold flex items-center gap-1 cursor-pointer transition-colors"
@@ -2404,7 +2408,7 @@ export function POSPage() {
                   <span className="text-amber-400 font-bold">-{formatCurrency(discountAmount)}</span>
                 )}
               </div>
-              <div className="grid grid-cols-4 gap-1">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-1">
                 <button
                   type="button"
                   onClick={() => setDiscountType('none')}
@@ -2514,7 +2518,7 @@ export function POSPage() {
         )}
 
       {/* Top bar */}
-      <header className="flex items-center gap-2 px-3 py-2 bg-surface-900 border-b border-surface-800/50 flex-shrink-0">
+      <header className="safe-area-top flex items-center justify-between gap-2 px-3 py-2 bg-surface-900 border-b border-surface-800/50 flex-shrink-0 flex-wrap">
         {/* Burger Button */}
         <button
           onClick={() => window.dispatchEvent(new CustomEvent('toggle_pos_sidebar'))}
@@ -2528,15 +2532,15 @@ export function POSPage() {
         </button>
 
         <div className="flex-1 min-w-0">
-          <h1 className="text-sm sm:text-base font-bold text-surface-50 truncate flex items-center gap-1.5">
-            <svg className="w-4 h-4 text-primary-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+          <h1 className="text-sm sm:text-base font-bold text-surface-50 truncate flex items-center gap-1">
+            <svg className="w-4 h-4 text-primary-400 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 3h2l.4 2M7 13h10l4-8H5.4M7 13L5.4 5M7 13l-2.293 2.293c-.63.63-.184 1.707.707 1.707H17m0 0a2 2 0 100 4 2 2 0 000-4zm-8 2a2 2 0 11-4 0 2 2 0 014 0z" />
             </svg>
-            <span>POS Register</span>
+            <span>POS</span><span className="hidden sm:inline">Register</span>
           </h1>
         </div>
 
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-1.5 flex-wrap justify-end">
           {/* StoreHub Register Shift Pill */}
           {activeShift ? (
             <div className="flex items-center gap-1">
@@ -2554,7 +2558,7 @@ export function POSPage() {
               <button
                 type="button"
                 onClick={() => setIsPayOutModalOpen(true)}
-                className="px-2.5 py-1 rounded-lg bg-surface-800 hover:bg-surface-750 border border-surface-700 text-surface-300 hover:text-surface-100 text-xs font-medium cursor-pointer transition-colors"
+                className="hidden sm:inline-flex px-2.5 py-1 rounded-lg bg-surface-800 hover:bg-surface-750 border border-surface-700 text-surface-300 hover:text-surface-100 text-xs font-medium cursor-pointer transition-colors"
                 title="Cash In / Cash Out management"
               >
                 Cash In/Out
@@ -2563,7 +2567,7 @@ export function POSPage() {
               <button
                 type="button"
                 onClick={handleNoSaleDrawerKick}
-                className="px-2.5 py-1 rounded-lg bg-surface-800 hover:bg-surface-750 border border-surface-700 text-surface-300 hover:text-surface-100 text-xs font-medium cursor-pointer transition-colors"
+                className="hidden sm:inline-flex px-2.5 py-1 rounded-lg bg-surface-800 hover:bg-surface-750 border border-surface-700 text-surface-300 hover:text-surface-100 text-xs font-medium cursor-pointer transition-colors"
                 title="Open Cash Drawer (Supervisor PIN required)"
               >
                 Drawer
@@ -2592,7 +2596,7 @@ export function POSPage() {
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
             </svg>
             <span className="max-w-[70px] sm:max-w-[110px] truncate">{currentStaff.name}</span>
-            <span className="text-[10px] text-surface-400 uppercase font-mono">({currentStaff.role})</span>
+            <span className="hidden sm:inline text-[10px] text-surface-400 uppercase font-mono">({currentStaff.role})</span>
           </button>
 
           {/* Held Orders Button */}
@@ -2620,18 +2624,6 @@ export function POSPage() {
             <span className="hidden xs:inline">{isOnline ? 'Online' : 'Offline'}</span>
           </div>
 
-          {/* Refresh products from server */}
-          <button
-            onClick={handleDownloadProducts}
-            disabled={syncingProducts}
-            title="Download latest menu from server"
-            className="p-1.5 rounded-lg text-surface-400 hover:text-surface-200 hover:bg-surface-800 transition-colors cursor-pointer"
-          >
-            <svg className={`w-4 h-4 ${syncingProducts ? 'animate-spin text-primary-400' : ''}`} fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
-            </svg>
-          </button>
-
           {/* Pending sync badge */}
           {pendingCount > 0 && (
             <button onClick={performSync} className="flex items-center gap-1.5 px-2 py-1 rounded-full bg-warning-500/20 text-warning-400 text-xs font-medium animate-pulse cursor-pointer">
@@ -2642,29 +2634,29 @@ export function POSPage() {
             </button>
           )}
 
-          {/* Dashboard link */}
-          <Link to="/dashboard" className="p-1.5 rounded-lg text-surface-400 hover:text-surface-200 cursor-pointer" title="Dashboard">
+          {/* Dashboard link (hidden on mobile since burger menu has Dashboard) */}
+          <Link to="/dashboard" className="hidden sm:inline-flex p-1.5 rounded-lg text-surface-400 hover:text-surface-200 cursor-pointer" title="Dashboard">
             <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" /></svg>
           </Link>
         </div>
       </header>
 
-      {/* Action Row: Sleek Enterprise Toolbar */}
-      <div className="px-3.5 py-2.5 bg-surface-900/60 border-b border-surface-800/40 flex items-center gap-2 flex-wrap">
-        <div className="relative flex-1 min-w-[160px]">
-          <svg className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-surface-400 pointer-events-none" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+      {/* Action Row: Sleek Single-Line Enterprise Toolbar */}
+      <div className="px-2.5 sm:px-3.5 py-2 bg-surface-900/60 border-b border-surface-800/40 flex items-center gap-1.5 sm:gap-2">
+        <div className="relative flex-1 min-w-0">
+          <svg className="absolute left-2.5 sm:left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 sm:w-4 sm:h-4 text-surface-400 pointer-events-none" fill="none" viewBox="0 0 24 24" stroke="currentColor">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
           </svg>
           <input
             ref={searchInputRef}
             type="text"
-            placeholder="Search products by name or barcode... (F2 or /)"
+            placeholder="Search products..."
             value={searchQuery}
             onChange={e => setSearchQuery(e.target.value)}
             onKeyDown={handleSearchKeyDown}
-            className="w-full pl-9 pr-9 py-2 rounded-xl bg-surface-900 border border-surface-800 text-surface-100 text-xs sm:text-sm placeholder:text-surface-500 focus:outline-none focus:border-primary-500 transition-colors font-normal"
+            className="w-full pl-8 sm:pl-9 pr-2 sm:pr-9 py-1.5 sm:py-2 rounded-xl bg-surface-900 border border-surface-800 text-surface-100 text-xs sm:text-sm placeholder:text-surface-500 focus:outline-none focus:border-primary-500 transition-colors font-normal"
           />
-          <kbd className="absolute right-3 top-1/2 -translate-y-1/2 text-[10px] text-surface-500 bg-surface-800 border border-surface-700/80 px-1.5 py-0.5 rounded font-mono pointer-events-none">
+          <kbd className="hidden sm:inline-block absolute right-3 top-1/2 -translate-y-1/2 text-[10px] text-surface-500 bg-surface-800 border border-surface-700/80 px-1.5 py-0.5 rounded font-mono pointer-events-none">
             /
           </kbd>
         </div>
@@ -2673,7 +2665,7 @@ export function POSPage() {
         <button
           type="button"
           onClick={() => setShowScanner(true)}
-          className="px-3 py-2 rounded-xl bg-surface-900 hover:bg-surface-800 text-surface-200 border border-surface-800 hover:border-surface-700 text-xs font-medium flex items-center gap-1.5 shrink-0 cursor-pointer transition-colors shadow-xs"
+          className="px-2 sm:px-3 py-1.5 sm:py-2 rounded-xl bg-surface-900 hover:bg-surface-800 text-surface-200 border border-surface-800 hover:border-surface-700 text-[11px] sm:text-xs font-medium flex items-center gap-1.5 shrink-0 cursor-pointer transition-colors shadow-xs"
           title="Scan Barcode via Camera"
         >
           <svg className="w-4 h-4 text-surface-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -2685,11 +2677,14 @@ export function POSPage() {
         {/* Custom / Open Item Button */}
         <button
           type="button"
-          onClick={() => setShowCustomModal(true)}
-          className="px-3 py-2 rounded-xl bg-surface-900 hover:bg-surface-800 text-surface-200 border border-surface-800 hover:border-surface-700 text-xs font-medium flex items-center gap-1.5 shrink-0 cursor-pointer transition-colors shadow-xs"
+          onClick={(e) => {
+            setCustomModalAnchor(e.currentTarget);
+            setShowCustomModal(true);
+          }}
+          className="px-2 sm:px-3 py-1.5 sm:py-2 rounded-xl bg-surface-900 hover:bg-surface-800 text-surface-200 border border-surface-800 hover:border-surface-700 text-[11px] sm:text-xs font-medium flex items-center gap-1 shrink-0 cursor-pointer transition-colors shadow-xs"
           title="Custom / Open Item Ring-up (Shortcut: F4)"
         >
-          <svg className="w-4 h-4 text-surface-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+          <svg className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-surface-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
           </svg>
           <span>Custom</span>
@@ -2700,7 +2695,7 @@ export function POSPage() {
         <button
           type="button"
           onClick={toggleWholesaleMode}
-          className={`px-3 py-2 rounded-xl border text-xs font-medium flex items-center gap-1.5 shrink-0 cursor-pointer transition-colors shadow-xs ${
+          className={`px-2 sm:px-3 py-1.5 sm:py-2 rounded-xl border text-[11px] sm:text-xs font-medium flex items-center gap-1 shrink-0 cursor-pointer transition-colors shadow-xs ${
             isWholesaleMode
               ? 'bg-primary-600 text-white border-primary-500 shadow-sm'
               : 'bg-surface-900 text-surface-300 border-surface-800 hover:bg-surface-800 hover:border-surface-700'
@@ -2714,8 +2709,8 @@ export function POSPage() {
         </button>
       </div>
 
-      {/* Enterprise Business Department Segmented Tabs */}
-      <div className="flex items-center gap-1.5 px-3.5 pt-2.5 overflow-x-auto no-scrollbar">
+      {/* Enterprise Business Department Segmented Tabs (Strictly 1-Line Auto-Sizing) */}
+      <div className="flex items-center gap-1 px-2.5 sm:px-3.5 pt-2 w-full overflow-hidden">
         {departments.map(dept => {
           const isActive = selectedDept === dept.id;
           return (
@@ -2725,7 +2720,7 @@ export function POSPage() {
                 setSelectedDept(dept.id);
                 setActiveCategory(null);
               }}
-              className={`shrink-0 px-3.5 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-colors cursor-pointer border ${
+              className={`flex-1 min-w-0 px-1.5 sm:px-3 py-1.5 rounded-lg text-[11px] sm:text-xs font-medium whitespace-nowrap truncate text-center transition-colors cursor-pointer border ${
                 isActive
                   ? 'bg-surface-800 text-white border-surface-700 shadow-xs'
                   : 'bg-surface-900/60 text-surface-400 hover:text-surface-200 hover:bg-surface-850 border-surface-800/60'
@@ -2904,6 +2899,14 @@ export function POSPage() {
                           Wholesale
                         </span>
                       )}
+                      {!isWholesaleMode && !card.isGroup && card.items[0]?.price_tiers && card.items[0].price_tiers.length > 0 && (() => {
+                        const firstTier = [...card.items[0].price_tiers].sort((a, b) => a.min_qty - b.min_qty)[0];
+                        return firstTier ? (
+                          <span className="inline-block mt-1 px-1.5 py-0.2 rounded text-[9px] font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+                            {firstTier.min_qty}+ @ {formatCurrency(firstTier.price)}
+                          </span>
+                        ) : null;
+                      })()}
                     </div>
 
                     <div className="mt-2.5 pt-2 border-t border-surface-800/60 flex items-center justify-between">
@@ -2946,14 +2949,15 @@ export function POSPage() {
             </h2>
           </div>
 
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-1.5 flex-wrap justify-end">
             {items.length > 0 && (
               <>
                 <button
                   type="button"
-                  onClick={() => {
+                  onClick={(e) => {
                     const fallback = customerNameInput.trim() || (orderType === 'DINE_IN' && tableNumber.trim() ? `Table ${tableNumber.trim()}` : '');
                     setParkCustomerName(fallback);
+                    setParkModalAnchor(e.currentTarget);
                     setShowParkModal(true);
                   }}
                   className="px-2.5 py-1 rounded-lg bg-surface-800 hover:bg-surface-750 text-surface-300 hover:text-surface-100 border border-surface-700 text-xs font-medium flex items-center gap-1 cursor-pointer transition-colors"
@@ -3026,7 +3030,7 @@ export function POSPage() {
           </div>
 
           {/* Row 2: Customer Name with + Suki */}
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-1.5 flex-wrap justify-end">
             <div className="relative flex-1">
               <svg className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-surface-500 pointer-events-none" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
@@ -3086,9 +3090,28 @@ export function POSPage() {
                 </svg>
               </div>
               <p className="text-xs font-semibold text-surface-300">No items in order</p>
-              <p className="text-[11px] text-surface-500 mt-0.5 max-w-[200px]">
-                Tap products from catalog or scan barcodes to begin.
+              <p className="text-[11px] text-surface-500 mt-0.5 max-w-[210px]">
+                Tap products from the menu or scan a barcode to start.
               </p>
+              <div className="flex items-center gap-2 mt-3">
+                <button
+                  type="button"
+                  onClick={() => setShowScanner(true)}
+                  className="px-2.5 py-1.5 rounded-lg bg-surface-900 hover:bg-surface-800 border border-surface-700 text-surface-200 text-[11px] font-semibold cursor-pointer transition-colors"
+                >
+                  Scan Barcode
+                </button>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    setCustomModalAnchor(e.currentTarget);
+                    setShowCustomModal(true);
+                  }}
+                  className="px-2.5 py-1.5 rounded-lg bg-primary-600/20 hover:bg-primary-600/30 border border-primary-500/30 text-primary-300 text-[11px] font-semibold cursor-pointer transition-colors"
+                >
+                  + Custom Item
+                </button>
+              </div>
             </div>
           ) : (
             items.map(item => (
@@ -3102,8 +3125,13 @@ export function POSPage() {
                   <p className="text-xs font-bold text-surface-100 truncate" title={item.product_name}>
                     {item.product_name}
                   </p>
-                  <p className="text-[11px] text-surface-400 mt-0.5">
-                    {item.sell_by_weight ? `${formatCurrency(item.unit_price)} / kg` : `${formatCurrency(item.unit_price)} each`}
+                  <p className="text-[11px] text-surface-400 mt-0.5 flex items-center gap-1.5 flex-wrap">
+                    <span>{item.sell_by_weight ? `${formatCurrency(item.unit_price)} / kg` : `${formatCurrency(item.unit_price)} each`}</span>
+                    {item.active_tier_min_qty && (
+                      <span className="px-1.5 py-0.2 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 text-[9px] font-bold">
+                        Tier {item.active_tier_min_qty}+
+                      </span>
+                    )}
                   </p>
                 </div>
 
@@ -3269,7 +3297,7 @@ export function POSPage() {
           ) : (
             <div className="pt-1.5 border-t border-surface-800 space-y-2">
               {/* Payment Method Selector */}
-              <div className="grid grid-cols-4 gap-1">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-1">
                 {paymentMethods.map(m => {
                   const isSelected = !isSplitPayment && paymentMethodId === m.id;
                   const isCashMethod = m.name.toLowerCase() === 'cash';
@@ -3498,25 +3526,30 @@ export function POSPage() {
         onScan={handleBarcodeScanned}
       />
 
-      {/* ── Held Orders (Parked Carts) Modal ── */}
-      {showHeldModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-md animate-fade-in">
-          <div className="bg-surface-900 border border-surface-800/80 rounded-3xl max-w-md w-full max-h-[85dvh] flex flex-col shadow-2xl overflow-hidden">
-            <div className="px-5 py-4 bg-surface-850 border-b border-surface-800/60 flex items-center justify-between">
+      {/* ── Anchored Popover: Held Orders (Parked Carts) ── */}
+      <AnchoredPopover
+        isOpen={showHeldModal}
+        onClose={() => setShowHeldModal(false)}
+        width={380}
+        className="p-0 overflow-hidden"
+      >
+        <div className="max-h-[75dvh] flex flex-col">
+            <div className="px-4 py-3 bg-surface-850 border-b border-surface-800/60 flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <svg className="w-5 h-5 text-amber-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <svg className="w-4 h-4 text-amber-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10 9v6m4-6v6m7-3a9 9 0 11-18 0 9 9 0 0118 0z" />
                 </svg>
                 <div>
-                  <h3 className="text-sm font-bold text-surface-50">Parked / Held Orders ({parkedCarts.length})</h3>
-                  <p className="text-[10px] text-surface-400">Click Return to Cart to modify order or tender details</p>
+                  <h3 className="text-xs sm:text-sm font-bold text-surface-50">Parked / Held Orders ({parkedCarts.length})</h3>
+                  <p className="text-[10px] text-surface-400">Click Recall to Cart to resume</p>
                 </div>
               </div>
               <button
+                type="button"
                 onClick={() => setShowHeldModal(false)}
-                className="p-1.5 rounded-xl bg-surface-800 text-surface-400 hover:text-white transition-colors cursor-pointer"
+                className="p-1 rounded-lg bg-surface-800 text-surface-400 hover:text-white transition-colors cursor-pointer"
               >
-                <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
                 </svg>
               </button>
@@ -3543,7 +3576,7 @@ export function POSPage() {
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div>
-                        <div className="flex items-center gap-1.5">
+                        <div className="flex items-center gap-1.5 flex-wrap justify-end">
                           <span className="text-xs font-bold text-amber-400">{cart.customerName || 'Customer'}</span>
                           <span className="text-[10px] text-surface-500 font-mono">({cart.id})</span>
                         </div>
@@ -3590,101 +3623,104 @@ export function POSPage() {
                 ))
               )}
             </div>
-          </div>
         </div>
-      )}
+      </AnchoredPopover>
 
-      {/* ── Custom Item Modal ── */}
-      {showCustomModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-fade-in">
-          <div className="bg-surface-900 border border-surface-800/80 rounded-3xl p-5 max-w-sm w-full shadow-2xl">
-            <div className="flex items-center justify-between mb-3">
-              <h3 className="text-base font-bold text-surface-50 flex items-center gap-2">
-                <svg className="w-4 h-4 text-primary-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
-                </svg>
-                <span>Custom / Open Item</span>
-              </h3>
-              <button onClick={() => setShowCustomModal(false)} className="p-1 rounded-lg text-surface-400 hover:text-white cursor-pointer">
-                <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-                </svg>
-              </button>
-            </div>
-            <p className="text-xs text-surface-400 mb-4">
-              Ring up custom priced items, manual services, or one-off items.
-            </p>
-            <form onSubmit={handleAddCustomItemSubmit} className="space-y-3">
-              <div>
-                <label className="block text-xs font-semibold text-surface-300 mb-1">Item Name *</label>
-                <input
-                  type="text"
-                  value={customName}
-                  onChange={e => setCustomName(e.target.value)}
-                  placeholder="e.g. Special BBQ Pack, Packaging Box..."
-                  className="w-full px-3 py-2 rounded-xl bg-surface-800 border border-surface-800/80 text-surface-100 text-sm focus:outline-none focus:border-primary-500"
-                  autoFocus
-                  required
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-surface-300 mb-1">Price (₱) *</label>
-                <input
-                  type="number"
-                  step="0.01"
-                  min="0"
-                  value={customPrice}
-                  onChange={e => setCustomPrice(e.target.value)}
-                  placeholder="0.00"
-                  className="w-full px-3 py-2 rounded-xl bg-surface-800 border border-surface-800/80 text-surface-100 text-sm font-bold focus:outline-none focus:border-primary-500"
-                  required
-                />
-              </div>
-              <div className="flex items-center gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setShowCustomModal(false)}
-                  className="flex-1 py-2.5 rounded-xl bg-surface-800 hover:bg-surface-700 text-surface-300 text-xs font-semibold cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="flex-1 py-2.5 rounded-xl bg-primary-600 hover:bg-primary-500 text-white text-xs font-bold cursor-pointer shadow-md"
-                >
-                  Idagdag sa Cart
-                </button>
-              </div>
-            </form>
-          </div>
+      {/* ── Anchored Popover: Custom Item ── */}
+      <AnchoredPopover
+        isOpen={showCustomModal}
+        anchorEl={customModalAnchor}
+        onClose={() => setShowCustomModal(false)}
+        width={310}
+      >
+        <div className="flex items-center justify-between mb-2">
+          <h3 className="text-sm font-bold text-surface-50 flex items-center gap-1.5">
+            <svg className="w-4 h-4 text-primary-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
+            </svg>
+            <span>Custom / Open Item</span>
+          </h3>
+          <button type="button" onClick={() => setShowCustomModal(false)} className="p-1 rounded-lg text-surface-400 hover:text-white cursor-pointer">
+            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+            </svg>
+          </button>
         </div>
-      )}
+        <form onSubmit={handleAddCustomItemSubmit} className="space-y-2.5">
+          <div>
+            <label className="block text-[11px] font-semibold text-surface-300 mb-1">Item Name *</label>
+            <input
+              type="text"
+              value={customName}
+              onChange={e => setCustomName(e.target.value)}
+              placeholder="e.g. Special BBQ Pack, Box..."
+              className="w-full px-2.5 py-1.5 rounded-lg bg-surface-800 border border-surface-700 text-surface-100 text-xs focus:outline-none focus:border-primary-500"
+              autoFocus
+              required
+            />
+          </div>
+          <div>
+            <label className="block text-[11px] font-semibold text-surface-300 mb-1">Price (₱) *</label>
+            <input
+              type="number"
+              step="0.01"
+              min="0"
+              value={customPrice}
+              onChange={e => setCustomPrice(e.target.value)}
+              placeholder="0.00"
+              className="w-full px-2.5 py-1.5 rounded-lg bg-surface-800 border border-surface-700 text-surface-100 text-xs font-bold focus:outline-none focus:border-primary-500"
+              required
+            />
+          </div>
+          <div className="flex items-center gap-1.5 pt-1">
+            <button
+              type="button"
+              onClick={() => setShowCustomModal(false)}
+              className="flex-1 py-1.5 rounded-lg bg-surface-800 hover:bg-surface-700 text-surface-300 text-xs font-semibold cursor-pointer"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              className="flex-1 py-1.5 rounded-lg bg-primary-600 hover:bg-primary-500 text-white text-xs font-bold cursor-pointer shadow-sm"
+            >
+              Add to Cart
+            </button>
+          </div>
+        </form>
+      </AnchoredPopover>
 
-      {/* ── Rice & Multi-packaging Variant Selection Modal ── */}
-      {selectedGroupForModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-md animate-fade-in">
-          <div className="bg-surface-900 border border-surface-800/80 rounded-3xl max-w-md w-full shadow-2xl overflow-hidden flex flex-col">
+      {/* ── Anchored Popover: Rice & Multi-packaging Variant Selection ── */}
+      <AnchoredPopover
+        isOpen={Boolean(selectedGroupForModal)}
+        onClose={() => setSelectedGroupForModal(null)}
+        width={380}
+        className="p-0 overflow-hidden"
+      >
+        {selectedGroupForModal && (
+          <div className="flex flex-col">
             {/* Header */}
-            <div className="p-4 sm:p-5 bg-surface-850 border-b border-surface-800/60 flex items-center justify-between">
+            <div className="p-3.5 bg-surface-850 border-b border-surface-800/60 flex items-center justify-between">
               <div className="flex items-center gap-2.5 min-w-0">
                 <ProductImage
                   src={selectedGroupForModal.image_path}
                   alt={selectedGroupForModal.baseName}
                   category={selectedGroupForModal.category_name}
-                  className="w-10 h-10 rounded-xl"
+                  className="w-9 h-9 rounded-xl"
                 />
                 <div className="min-w-0">
-                  <h3 className="text-base font-bold text-surface-50 leading-tight truncate">
+                  <h3 className="text-sm font-bold text-surface-50 leading-tight truncate">
                     {selectedGroupForModal.baseName}
                   </h3>
-                  <p className="text-xs text-surface-400 mt-0.5">Select Size or Packaging:</p>
+                  <p className="text-[11px] text-surface-400 mt-0.5">Select Size or Packaging:</p>
                 </div>
               </div>
               <button
+                type="button"
                 onClick={() => setSelectedGroupForModal(null)}
-                className="p-1.5 rounded-xl bg-surface-800 text-surface-400 hover:text-white transition-colors cursor-pointer"
+                className="p-1 rounded-lg bg-surface-800 text-surface-400 hover:text-white transition-colors cursor-pointer"
               >
-                <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
                 </svg>
               </button>
@@ -3700,10 +3736,12 @@ export function POSPage() {
                 let variantLabel = dashIdx !== -1 ? prod.name.substring(dashIdx + 3).trim() : prod.name;
                 const isWeight = prod.sell_by_weight || prod.unit === 'kg' || variantLabel.toLowerCase().includes('kilo');
 
-                let badgeText = 'Pack';
+                let badgeText = 'Option';
                 if (isWeight) {
-                  variantLabel = 'Per Kilo (Retail / Weight)';
-                  badgeText = 'Retail';
+                  if (prod.business_type === 'rice' || dashIdx === -1) {
+                    variantLabel = 'Per Kilo (Retail / Weight)';
+                  }
+                  badgeText = 'kg';
                 } else if (variantLabel.toLowerCase().includes('5kg')) {
                   variantLabel = '5kg Pack (Naka-supot)';
                   badgeText = '5kg';
@@ -3777,13 +3815,18 @@ export function POSPage() {
               })}
             </div>
           </div>
-        </div>
-      )}
+        )}
+      </AnchoredPopover>
 
-      {/* ── Weight Keypad Modal (For by-weight items: Veggies & Per Kilo Rice) ── */}
-      {weightModalProduct && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/85 backdrop-blur-md animate-fade-in">
-          <div className="bg-surface-900 border border-surface-800/80 rounded-3xl max-w-sm w-full shadow-2xl overflow-hidden flex flex-col">
+      {/* ── Anchored Popover: Weight Keypad (Veggies & Per Kilo Rice) ── */}
+      <AnchoredPopover
+        isOpen={Boolean(weightModalProduct)}
+        onClose={() => setWeightModalProduct(null)}
+        width={340}
+        className="p-0 overflow-hidden"
+      >
+        {weightModalProduct && (
+          <div className="flex flex-col">
             {/* Header */}
             <div className="p-4 bg-surface-850 border-b border-surface-800/60 flex items-center justify-between">
               <div className="flex items-center gap-2.5 min-w-0">
@@ -3836,7 +3879,7 @@ export function POSPage() {
               {/* Quick Presets Buttons (1-tap) */}
               <div>
                 <p className="text-[11px] font-semibold text-surface-400 mb-1.5">Quick Presets:</p>
-                <div className="grid grid-cols-4 gap-1.5">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
                   {[
                     { label: '¼ kg', val: '0.25' },
                     { label: '½ kg', val: '0.50' },
@@ -3931,13 +3974,16 @@ export function POSPage() {
               </div>
             </div>
           </div>
-        </div>
-      )}
+        )}
+      </AnchoredPopover>
 
-      {/* ── Cashier Switcher Modal ── */}
-      {showCashierModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-xs animate-fade-in">
-          <div className="bg-surface-900 border border-surface-800/80 rounded-2xl max-w-xs w-full p-5 shadow-2xl space-y-4 animate-scale-up text-center">
+      {/* ── Anchored Popover: Cashier Switcher ── */}
+      <AnchoredPopover
+        isOpen={showCashierModal}
+        onClose={() => setShowCashierModal(false)}
+        width={300}
+        className="space-y-3 text-center"
+      >
             <div className="w-12 h-12 rounded-2xl bg-sky-500/20 text-sky-300 border border-sky-500/40 flex items-center justify-center mx-auto shadow-md">
               <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
@@ -4012,14 +4058,15 @@ export function POSPage() {
                 </button>
               </div>
             </div>
-          </div>
-        </div>
-      )}
+      </AnchoredPopover>
     
-      {/* StoreHub Manager Override PIN Modal */}
-      {showManagerPinModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-xs animate-fade-in">
-          <div className="bg-surface-900 border border-surface-700 rounded-2xl p-5 max-w-sm w-full shadow-2xl space-y-4">
+      {/* StoreHub Manager Override PIN Anchored Popover */}
+      <AnchoredPopover
+        isOpen={showManagerPinModal}
+        onClose={() => { setShowManagerPinModal(false); setPendingManagerAction(null); }}
+        width={310}
+        className="space-y-3"
+      >
             <div className="flex items-center justify-between pb-2 border-b border-surface-800">
               <h3 className="text-sm font-bold text-surface-100 flex items-center gap-2">
                 <svg className="w-4 h-4 text-amber-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -4110,9 +4157,7 @@ export function POSPage() {
                 Authorize
               </button>
             </div>
-          </div>
-        </div>
-      )}
+      </AnchoredPopover>
 
       {/* StoreHub Staff Lock & Fast Switch Keypad */}
       <StaffLockModal
@@ -4134,10 +4179,13 @@ export function POSPage() {
         onClose={() => setIsPayOutModalOpen(false)}
       />
 
-      {/* StoreHub Void / Clear Cart Manager Authorization Modal */}
-      {showVoidPinModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-xs animate-fade-in select-none">
-          <div className="bg-surface-900 border border-surface-700 rounded-2xl p-5 max-w-xs w-full shadow-2xl space-y-3 text-center">
+      {/* StoreHub Void / Clear Cart Manager Authorization Anchored Popover */}
+      <AnchoredPopover
+        isOpen={showVoidPinModal}
+        onClose={() => { setShowVoidPinModal(false); setPendingVoidAction(null); }}
+        width={300}
+        className="space-y-3 text-center select-none"
+      >
             <div className="w-10 h-10 mx-auto rounded-full bg-rose-500/20 text-rose-300 flex items-center justify-center">
               <svg className="w-5 h-5 text-rose-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 7a2 2 0 012 2m4 0a6 6 0 01-7.743 5.743L11 17H9v2H7v2H4a1 1 0 01-1-1v-2.586a1 1 0 01.293-.707l5.964-5.964A6 6 0 1121 9z" />
@@ -4196,14 +4244,15 @@ export function POSPage() {
                 Authorize
               </button>
             </div>
-          </div>
-        </div>
-      )}
+      </AnchoredPopover>
 
-      {/* ── Quick Add Customer Modal (StoreHub POS Workflow) ── */}
-      {showQuickCustomerModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-fade-in">
-          <div className="bg-surface-900 border border-surface-800 rounded-2xl max-w-sm w-full p-5 shadow-2xl space-y-3">
+      {/* ── Anchored Popover: Quick Add Suki Customer (+ Suki) ── */}
+      <AnchoredPopover
+        isOpen={showQuickCustomerModal}
+        onClose={() => setShowQuickCustomerModal(false)}
+        width={320}
+        className="space-y-3"
+      >
             <div className="flex items-center justify-between pb-2 border-b border-surface-800">
               <h3 className="text-sm font-bold text-surface-100 flex items-center gap-1.5">
                 <svg className="w-4 h-4 text-primary-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -4239,7 +4288,7 @@ export function POSPage() {
                   setToastMsg(`Suki "${saved.name}" registered and assigned!`);
                   setTimeout(() => setToastMsg(null), 3000);
                 } catch (err) {
-                  alert('Failed to register customer: ' + err);
+                  showToast('Failed to register customer: ' + err);
                 }
               }}
               className="space-y-3 pt-1"
@@ -4302,56 +4351,55 @@ export function POSPage() {
                 </button>
               </div>
             </form>
-          </div>
-        </div>
-      )}
+      </AnchoredPopover>
 
-      {/* ── Global Modal to Hold Current Order (Desktop + Mobile) ── */}
-      {showParkModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm animate-fade-in">
-          <div className="bg-surface-900 border border-surface-800/80 rounded-2xl p-5 max-w-sm w-full shadow-2xl">
-            <h3 className="text-base font-bold text-surface-50 mb-1 flex items-center gap-2">
-              <svg className="w-5 h-5 text-amber-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10 9v6m4-6v6m7-3a9 9 0 11-18 0 9 9 0 0118 0z" />
-              </svg>
-              <span>Hold Current Order</span>
-            </h3>
-            <p className="text-xs text-surface-400 mb-4">
-              Temporarily park this cart while waiting or serving another customer.
-            </p>
-            <form onSubmit={handleHoldOrderSubmit} className="space-y-3">
-              <div>
-                <label className="block text-xs font-semibold text-surface-300 mb-1">
-                  Customer Name or Table # (Optional)
-                </label>
-                <input
-                  type="text"
-                  value={parkCustomerName}
-                  onChange={e => setParkCustomerName(e.target.value)}
-                  placeholder="e.g. Table 3, Takeout 1, John..."
-                  className="w-full px-3 py-2 rounded-xl bg-surface-800 border border-surface-800/80 text-surface-100 text-sm focus:outline-none focus:border-primary-500 font-medium"
-                  autoFocus
-                />
-              </div>
-              <div className="flex items-center gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setShowParkModal(false)}
-                  className="flex-1 py-2.5 rounded-xl bg-surface-800 hover:bg-surface-700 text-surface-300 text-xs font-semibold transition-colors cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="flex-1 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold transition-colors cursor-pointer shadow-md"
-                >
-                  Hold Order
-                </button>
-              </div>
-            </form>
+      {/* ── Anchored Popover: Hold Current Order ── */}
+      <AnchoredPopover
+        isOpen={showParkModal}
+        anchorEl={parkModalAnchor}
+        onClose={() => setShowParkModal(false)}
+        width={300}
+      >
+        <h3 className="text-sm font-bold text-surface-50 mb-1 flex items-center gap-1.5">
+          <svg className="w-4 h-4 text-amber-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10 9v6m4-6v6m7-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+          </svg>
+          <span>Hold Current Order</span>
+        </h3>
+        <p className="text-[11px] text-surface-400 mb-2.5">
+          Park this cart while serving another customer.
+        </p>
+        <form onSubmit={handleHoldOrderSubmit} className="space-y-2.5">
+          <div>
+            <label className="block text-[11px] font-semibold text-surface-300 mb-1">
+              Customer Name or Table # (Optional)
+            </label>
+            <input
+              type="text"
+              value={parkCustomerName}
+              onChange={e => setParkCustomerName(e.target.value)}
+              placeholder="e.g. Table 3, Takeout 1..."
+              className="w-full px-2.5 py-1.5 rounded-lg bg-surface-800 border border-surface-700 text-surface-100 text-xs focus:outline-none focus:border-primary-500 font-medium"
+              autoFocus
+            />
           </div>
-        </div>
-      )}
+          <div className="flex items-center gap-1.5 pt-1">
+            <button
+              type="button"
+              onClick={() => setShowParkModal(false)}
+              className="flex-1 py-1.5 rounded-lg bg-surface-800 hover:bg-surface-700 text-surface-300 text-xs font-semibold transition-colors cursor-pointer"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              className="flex-1 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold transition-colors cursor-pointer shadow-sm"
+            >
+              Hold Order
+            </button>
+          </div>
+        </form>
+      </AnchoredPopover>
     </div>
   );
 }

@@ -13,6 +13,8 @@ import { formatCurrency } from '../../utils/currency';
 import { formatDateTime, getTodayStr, nowISO, SYSTEM_START_DATE } from '../../utils/date';
 import { exportToCSV, formatSalesForCSV } from '../../utils/csv';
 import { generateUUID } from '../../utils/uuid';
+import { showToast } from '../../utils/uiFeedback';
+import { AnchoredPopover } from '../../components/common/AnchoredPopover';
 import type { Sale } from '../../types/sale';
 import type { BusinessType, Category, Product } from '../../types/product';
 import { BUSINESS_DEPARTMENTS } from '../../types/product';
@@ -150,17 +152,21 @@ function ManagerPinModal({ action = 'void this transaction', onSuccess, onCancel
     }
   };
 
-  return createPortal(
-    <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm animate-fade-in">
-      <div className="bg-surface-800 border border-surface-700 rounded-2xl p-6 w-full max-w-xs shadow-2xl">
-        <div className="text-center mb-5">
-          <div className="w-12 h-12 rounded-2xl bg-rose-500/10 text-rose-400 border border-rose-500/20 flex items-center justify-center mx-auto mb-2">
-          <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+  return (
+    <AnchoredPopover
+      isOpen={true}
+      onClose={onCancel}
+      width={300}
+      className="space-y-3"
+    >
+        <div className="text-center">
+          <div className="w-10 h-10 rounded-xl bg-rose-500/10 text-rose-400 border border-rose-500/20 flex items-center justify-center mx-auto mb-2">
+          <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
           </svg>
         </div>
-          <h3 className="text-base font-bold text-surface-100">Supervisor Authorization</h3>
-          <p className="text-surface-400 text-xs mt-1">Manager PIN required to {action}</p>
+          <h3 className="text-sm font-bold text-surface-100">Supervisor Authorization</h3>
+          <p className="text-surface-400 text-[11px] mt-0.5">Manager PIN required to {action}</p>
         </div>
         <form onSubmit={handlePinSubmit} className="space-y-3">
           <input
@@ -198,9 +204,7 @@ function ManagerPinModal({ action = 'void this transaction', onSuccess, onCancel
             </button>
           </div>
         </form>
-      </div>
-    </div>,
-    document.body
+    </AnchoredPopover>
   );
 }
 
@@ -277,7 +281,7 @@ function ReturnModal({ sale, onClose, onReturnComplete }: ReturnModalProps) {
       setDone(true);
       onReturnComplete(`Return recorded: ${toReturn.length} item(s), Refund: ${formatCurrency(totalRefund)} via ${refundMethod === 'cash' ? 'Cash' : 'Store Credit'}. Stock restored.`);
     } catch (err) {
-      alert('Return failed: ' + (err instanceof Error ? err.message : 'Unknown error'));
+      showToast('Return failed: ' + (err instanceof Error ? err.message : 'Unknown error'), 'error');
     } finally {
       setProcessing(false);
     }
@@ -763,7 +767,7 @@ export function SalesHistoryPage() {
       await loadSales();
     } catch (err) {
       console.error('Failed to void sale:', err);
-      alert('Failed to void receipt. Please try again.');
+      showToast('Failed to void receipt. Please try again.', 'error');
     } finally {
       setVoiding(false);
     }
@@ -866,15 +870,15 @@ export function SalesHistoryPage() {
       <div className="bg-surface-850 border border-surface-700/60 rounded-xl p-2.5 flex flex-wrap items-center justify-between gap-2 shrink-0 shadow-xs">
         {/* Left: Title + Badges */}
         <div className="flex items-center gap-2 flex-wrap">
-          <div className="flex items-center gap-2">
+          <div className="hidden lg:flex items-center gap-2">
             <div className="w-7 h-7 rounded-lg bg-primary-500/10 border border-primary-500/20 text-primary-400 flex items-center justify-center">
               <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-3 7h3m-3 4h3m-6-4h.01M9 16h.01" />
               </svg>
             </div>
             <div>
-              <h1 className="text-sm font-bold text-surface-100 leading-none">Sales History</h1>
-              <p className="text-[10px] text-surface-400 mt-0.5">Click any transaction row to view details & receipt breakdown</p>
+              <h1 className="text-sm sm:text-base font-extrabold text-surface-100 leading-none">Sales History</h1>
+              <p className="hidden sm:block text-[10px] text-surface-400 mt-0.5">Click any transaction row to view details & receipt breakdown</p>
             </div>
           </div>
 
@@ -915,14 +919,14 @@ export function SalesHistoryPage() {
           </div>
 
           {/* To Date */}
-          <div className="flex items-center gap-1 bg-surface-900 px-2 py-1 rounded-lg border border-surface-700/60">
+          <div className="flex-1 sm:flex-initial flex items-center justify-between gap-1 bg-surface-900 px-2 py-1 rounded-lg border border-surface-700/60">
             <span className="text-[10px] text-surface-400 font-bold">To:</span>
             <input
               type="date"
               value={filters.date_to}
               min={SYSTEM_START_DATE}
               onChange={e => setFilters(f => ({ ...f, page: 1, date_to: e.target.value }))}
-              className="bg-transparent text-[11px] text-surface-100 font-bold focus:outline-none cursor-pointer w-[112px]"
+              className="bg-transparent text-[11px] text-surface-100 font-bold focus:outline-none cursor-pointer w-full sm:w-[112px]"
             />
           </div>
 
@@ -930,7 +934,7 @@ export function SalesHistoryPage() {
           <button
             type="button"
             onClick={() => { const t = getTodayStr(); setFilters(f => ({ ...f, page: 1, date_from: t, date_to: t })); }}
-            className={`h-7 px-2.5 rounded-lg text-[11px] font-bold transition-all cursor-pointer border ${
+            className={`flex-1 sm:flex-initial h-7 px-2.5 rounded-lg text-[11px] font-bold transition-all cursor-pointer border ${
               filters.date_from === getTodayStr() && filters.date_to === getTodayStr()
                 ? 'bg-primary-600 border-primary-500 text-white shadow-xs'
                 : 'bg-surface-800 border-surface-700 text-surface-300 hover:bg-surface-700'
@@ -1029,7 +1033,7 @@ export function SalesHistoryPage() {
           </div>
 
           {/* KPI Ribbon */}
-          <div className="flex items-center gap-2">
+          <div className="hidden lg:flex items-center gap-2">
             <div className="h-8 px-3 rounded-lg bg-surface-850 border border-surface-700/50 flex items-center gap-1.5 text-xs font-bold">
               <span className="text-surface-400 text-[10px] uppercase tracking-wide">Total:</span>
               <span className="text-primary-400 font-mono">{formatCurrency(totalSalesAmount)}</span>
@@ -1059,7 +1063,7 @@ export function SalesHistoryPage() {
       )}
 
       {/* Main Table — flex-1 fills all remaining space */}
-      <div className="flex-1 min-h-0 bg-surface-800/50 rounded-xl border border-surface-700/50 flex flex-col overflow-hidden shadow-sm">
+      <div className="flex-1 min-h-[240px] sm:min-h-0 bg-surface-800/50 rounded-xl border border-surface-700/50 flex flex-col overflow-hidden shadow-sm">
 
         {loading ? (
           <div className="flex-1 min-h-0 flex items-center justify-center py-16">
@@ -1089,10 +1093,10 @@ export function SalesHistoryPage() {
               <table className="w-full text-left border-collapse">
                   <thead className="sticky top-0 bg-surface-900 border-b border-surface-700/60 z-10 shadow-xs">
                     <tr>
-                      <th className="px-2.5 sm:px-3 py-2 text-[11px] font-bold text-surface-400 uppercase whitespace-nowrap">
+                      <th className="px-2 sm:px-3 py-2 text-[11px] font-bold text-surface-400 uppercase whitespace-nowrap">
                         Receipt
                       </th>
-                      <th className="px-2 sm:px-3 py-2 text-[11px] font-bold text-surface-400 uppercase whitespace-nowrap">
+                      <th className="px-2 sm:px-3 py-2 text-[11px] font-bold text-surface-400 uppercase whitespace-nowrap hidden sm:table-cell">
                         Date & Time
                       </th>
                       <th className="px-2 sm:px-3 py-2 text-[11px] font-bold text-surface-400 uppercase text-center whitespace-nowrap hidden sm:table-cell">
@@ -1104,13 +1108,13 @@ export function SalesHistoryPage() {
                       <th className="px-2 sm:px-3 py-2 text-[11px] font-bold text-surface-400 uppercase whitespace-nowrap hidden lg:table-cell">
                         Cashier
                       </th>
-                      <th className="px-2 sm:px-3 py-2 text-[11px] font-bold text-surface-400 uppercase text-center whitespace-nowrap">
+                      <th className="px-1.5 sm:px-3 py-2 text-[11px] font-bold text-surface-400 uppercase text-center whitespace-nowrap">
                         Status
                       </th>
-                      <th className="px-2 sm:px-3 py-2 text-[11px] font-bold text-surface-400 uppercase text-right whitespace-nowrap">
+                      <th className="px-1.5 sm:px-3 py-2 text-[11px] font-bold text-surface-400 uppercase text-right whitespace-nowrap">
                         Total
                       </th>
-                      <th className="px-2 sm:px-3 py-2 text-[11px] font-bold text-surface-400 uppercase text-right whitespace-nowrap min-w-[170px]">
+                      <th className="px-2 sm:px-3 py-2 text-[11px] font-bold text-surface-400 uppercase text-right whitespace-nowrap sm:min-w-[170px]">
                         Actions
                       </th>
                     </tr>
@@ -1123,10 +1127,13 @@ export function SalesHistoryPage() {
                         className="hover:bg-surface-700/30 transition-colors cursor-pointer group"
                         title="Click anywhere to view full sale receipt & breakdown"
                       >
-                        <td className="px-2.5 sm:px-3 py-1.5 sm:py-2 text-xs font-mono font-semibold text-surface-200 whitespace-nowrap group-hover:text-primary-400 transition-colors">
-                          {sale.receipt_number}
+                        <td className="px-2 sm:px-3 py-1.5 sm:py-2 text-xs font-mono font-semibold text-surface-200 group-hover:text-primary-400 transition-colors max-w-[110px] sm:max-w-none">
+                          <div className="truncate">{sale.receipt_number}</div>
+                          <div className="sm:hidden font-sans font-normal text-[10px] text-surface-400 truncate mt-0.5">
+                            {formatDateTime(sale.sold_at)}
+                          </div>
                         </td>
-                        <td className="px-2 sm:px-3 py-1.5 sm:py-2 text-xs text-surface-300 whitespace-nowrap">
+                        <td className="px-2 sm:px-3 py-1.5 sm:py-2 text-xs text-surface-300 whitespace-nowrap hidden sm:table-cell">
                           {formatDateTime(sale.sold_at)}
                         </td>
                         <td className="px-2 sm:px-3 py-1.5 sm:py-2 text-center text-xs text-surface-300 whitespace-nowrap hidden sm:table-cell">
@@ -1172,7 +1179,7 @@ export function SalesHistoryPage() {
                               <svg className="w-3.5 h-3.5 text-surface-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z" />
                               </svg>
-                              <span>Print</span>
+                              <span className="hidden sm:inline">Print</span>
                             </button>
 
                             {!isReturnSale(sale) ? (
@@ -1188,7 +1195,7 @@ export function SalesHistoryPage() {
                                     <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 10h10a8 8 0 018 8v2M3 10l6 6m-6-6l6-6" />
                                     </svg>
-                                    <span>Return</span>
+                                    <span className="hidden sm:inline">Return</span>
                                   </button>
                                 )}
 
@@ -1203,7 +1210,7 @@ export function SalesHistoryPage() {
                                   <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M18.364 18.364A9 9 0 005.636 5.636m12.728 12.728A9 9 0 015.636 5.636m12.728 12.728L5.636 5.636" />
                                   </svg>
-                                  <span>Void</span>
+                                  <span className="hidden sm:inline">Void</span>
                                 </button>
                               </>
                             ) : (
@@ -1220,7 +1227,7 @@ export function SalesHistoryPage() {
             </div>
 
             {/* Pinned Card Footer: Strictly Single-Line Non-Wrapping Pagination */}
-            <div className="flex-shrink-0 px-2.5 sm:px-3 py-1.5 sm:py-2 bg-surface-900/90 border-t border-surface-700/60 flex items-center justify-between flex-nowrap text-xs gap-2 shrink-0">
+            <div className="flex-shrink-0 px-2.5 sm:px-3 py-1.5 sm:py-2 bg-surface-900/90 border-t border-surface-700/60 flex items-center justify-between flex-wrap text-xs gap-2 shrink-0">
               <span className="text-[10px] sm:text-xs text-surface-400 font-medium whitespace-nowrap shrink-0">
                 {pagination.total === 0
                   ? '0 of 0'
@@ -1264,14 +1271,19 @@ export function SalesHistoryPage() {
         )}
       </div>
 
-      {/* Sale detail modal */}
-      {selectedSale && createPortal(
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/60 backdrop-blur-sm">
-          <div className="bg-surface-800 rounded-2xl p-4 sm:p-6 max-w-md w-full border border-surface-700 shadow-2xl animate-fade-in max-h-[90dvh] overflow-y-auto">
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="text-lg font-bold text-surface-100">Sale Details</h3>
-              <button onClick={() => setSelectedSale(null)} className="p-1 rounded-lg text-surface-400 hover:text-surface-200 hover:bg-surface-700 cursor-pointer">
-                <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" /></svg>
+      {/* Sale detail anchored popover */}
+      <AnchoredPopover
+        isOpen={Boolean(selectedSale)}
+        onClose={() => setSelectedSale(null)}
+        width={400}
+        className="p-4 max-h-[80dvh] overflow-y-auto"
+      >
+        {selectedSale && (
+          <div>
+            <div className="flex items-center justify-between mb-3">
+              <h3 className="text-base font-bold text-surface-100">Sale Details</h3>
+              <button type="button" onClick={() => setSelectedSale(null)} className="p-1 rounded-lg text-surface-400 hover:text-surface-200 hover:bg-surface-700 cursor-pointer">
+                <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" /></svg>
               </button>
             </div>
             
@@ -1424,9 +1436,8 @@ export function SalesHistoryPage() {
 
             </div>
           </div>
-        </div>,
-        document.body
-      )}
+        )}
+      </AnchoredPopover>
 
       {/* Thermal Receipt Container for Printing (Available for Modal or Quick Row Print) */}
       {(selectedSale || printSaleData) && createPortal(

@@ -181,7 +181,7 @@ export function ProductCameraCaptureModal({ isOpen, onClose, onCapture }: Produc
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/85 backdrop-blur-md animate-fade-in">
+    <div className="fixed inset-0 z-[220] flex items-center justify-center p-3 sm:p-4 bg-black/85 backdrop-blur-md animate-fade-in">
       <div className="bg-surface-900 border border-surface-800/80 rounded-3xl max-w-sm w-full overflow-hidden shadow-2xl flex flex-col">
         {/* Header */}
         <div className="px-4 py-3 bg-surface-850 border-b border-surface-800/60 flex items-center justify-between">

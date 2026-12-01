@@ -16,6 +16,7 @@ import { ProductImage } from '../../components/common/ProductImage';
 import { getAllBusinessDepartments } from '../../utils/businessStorage';
 import { type RicePackagingFilter, RICE_PACKAGING_OPTIONS, matchRicePackaging } from '../../utils/ricePackaging';
 import { BusinessFilterRibbon } from '../../components/common/BusinessFilterRibbon';
+import { showToast as showGlobalToast, confirmAction } from '../../utils/uiFeedback';
 
 const getItemDept = (it: ReorderItem): BusinessType => {
   if (it.business_type) return it.business_type as BusinessType;
@@ -345,12 +346,15 @@ export function ReorderPage() {
     const deptItems = deptAllItems.filter(it => (it.order_qty || 0) > 0);
     const deptLabel = departments.find(d => d.id === selectedDept)?.label || selectedDept;
 
-    const confirmed = window.confirm(
-      `Are you sure you want to LOCK the Re-Order Sheet for ${deptLabel}?\n\n` +
-      `POS and Inventory will automatically update PREP stocks for ${deptItems.length} items in ${deptLabel}.\n` +
-      `   PREP = Previous Unsold + Ordered Today\n\n` +
-      `Other departments will remain in Draft.`
-    );
+    const confirmed = await confirmAction({
+      title: `Lock Re-Order Sheet (${deptLabel})?`,
+      message:
+        `POS and Inventory will automatically update PREP stocks for ${deptItems.length} items in ${deptLabel}.\n` +
+        `PREP = Previous Unsold + Ordered Today\n\n` +
+        `Other departments will remain in Draft.`,
+      confirmLabel: 'Lock & Update Stock',
+      variant: 'primary',
+    });
     if (!confirmed) return;
 
     setSaving(true);
@@ -458,15 +462,19 @@ export function ReorderPage() {
     const deptLabel = departments.find(d => d.id === selectedDept)?.label || selectedDept;
 
     if (deptItems.length === 0) {
-      alert(`No items to order (0 qty) for ${deptLabel}.`);
+      showGlobalToast(`No items to order (0 qty) for ${deptLabel}.`, 'warning');
       return;
     }
-    if (!confirm(
-      `Confirm delivery received for ${deptLabel}?\n\n` +
-      `POS and Inventory will automatically update PREP stocks for ${deptItems.length} products.\n` +
-      `   PREP = Previous Unsold + Ordered Today\n\n` +
-      `Finalize Daily Closing at end of shift to record unsold items.`
-    )) {
+    const ok = await confirmAction({
+      title: `Confirm Delivery Received (${deptLabel})?`,
+      message:
+        `POS and Inventory will automatically update PREP stocks for ${deptItems.length} products.\n` +
+        `PREP = Previous Unsold + Ordered Today\n\n` +
+        `Finalize Daily Closing at end of shift to record unsold items.`,
+      confirmLabel: 'Confirm Delivery',
+      variant: 'primary',
+    });
+    if (!ok) {
       return;
     }
 
@@ -559,7 +567,7 @@ export function ReorderPage() {
     if (!sheet) return;
     const activeItems = displayedItems.filter(it => it.order_qty > 0);
     if (activeItems.length === 0) {
-      alert(`No products to reorder (0 qty) for ${activeCategory?.name || 'this category'}.`);
+      showGlobalToast(`No products to reorder (0 qty) for ${activeCategory?.name || 'this category'}.`, 'warning');
       return;
     }
 
@@ -721,7 +729,7 @@ export function ReorderPage() {
   }, [displayedItems]);
 
   return (
-    <div className="flex-1 min-h-0 flex flex-col space-y-1.5 sm:space-y-2 animate-fade-in pb-16 lg:pb-0">
+    <div className="flex-1 min-h-0 flex flex-col space-y-1.5 sm:space-y-2 animate-fade-in">
       {/* Toast Alert */}
       {toastMsg && (
         <div className="fixed top-4 right-4 z-50 bg-emerald-500 text-white font-medium px-4 py-2.5 rounded-xl shadow-lg flex items-center gap-2 animate-slide-up">
@@ -739,7 +747,7 @@ export function ReorderPage() {
       )}
 
       {/* Row 1: Date, Quick Days, Status, and Action Buttons (Strictly max 1 slim row, zero cutoffs on mobile) */}
-      <div className="flex-shrink-0 flex items-center justify-between gap-1.5">
+      <div className="flex-shrink-0 flex items-center justify-between gap-1.5 flex-wrap">
         {/* Left: Date & Status */}
         <div className="flex items-center gap-1.5 shrink-0">
           <div className="flex items-center gap-1 bg-surface-900 border border-surface-700/80 rounded-lg px-2 py-0.5 shadow-xs">
@@ -978,9 +986,9 @@ export function ReorderPage() {
       <div className="flex-shrink-0 space-y-1">
         <div className="flex flex-wrap items-center justify-between gap-1 p-1 px-2 rounded-xl bg-surface-900 border border-surface-800/60 text-xs shadow-xs">
           {/* Left: Search + Item Type Pills + Category Dropdown + Sukat Dropdown + Supplier Dropdown */}
-          <div className="flex items-center gap-1.5 flex-wrap shrink-0">
+          <div className="flex items-center gap-1.5 flex-wrap min-w-0 w-full sm:w-auto">
             {/* Search Input */}
-            <div className="relative min-w-[120px] max-w-[160px] sm:max-w-xs">
+            <div className="relative flex-1 min-w-[110px] sm:max-w-xs">
               <svg className="absolute left-2 top-1/2 -translate-y-1/2 w-3 h-3 text-surface-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
               </svg>
@@ -994,11 +1002,11 @@ export function ReorderPage() {
             </div>
 
             {/* Products vs Supplies toggle */}
-            <div className="flex items-center bg-surface-800/90 border border-surface-800/70 rounded-lg p-0.5 shadow-xs">
+            <div className="grid grid-cols-3 sm:flex items-center bg-surface-800/90 border border-surface-800/70 rounded-lg p-0.5 shadow-xs w-full sm:w-auto gap-0.5">
               <button
                 type="button"
                 onClick={() => setItemTypeFilter('all')}
-                className={`px-2 py-0.5 text-[11px] font-bold rounded-md transition-all cursor-pointer ${
+                className={`px-1.5 sm:px-2 py-0.5 text-[10px] sm:text-[11px] font-bold rounded-md transition-all cursor-pointer text-center whitespace-nowrap ${
                   itemTypeFilter === 'all'
                     ? 'bg-surface-700 text-white shadow-xs'
                     : 'text-surface-400 hover:text-surface-200'
@@ -1009,25 +1017,25 @@ export function ReorderPage() {
               <button
                 type="button"
                 onClick={() => setItemTypeFilter('product')}
-                className={`px-2 py-0.5 text-[11px] font-bold rounded-md transition-all flex items-center gap-1 cursor-pointer ${
+                className={`px-1.5 sm:px-2 py-0.5 text-[10px] sm:text-[11px] font-bold rounded-md transition-all flex items-center justify-center gap-1 cursor-pointer whitespace-nowrap ${
                   itemTypeFilter === 'product'
                     ? 'bg-primary-600 text-white shadow-xs'
                     : 'text-surface-400 hover:text-surface-200'
                 }`}
               >
-                <svg className="w-4 h-4 text-primary-400" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 3h2l.4 2M7 13h10l4-8H5.4M7 13L5.4 5M7 13l-2.293 2.293c-.63.63-.184 1.707.707 1.707H17m0 0a2 2 0 100 4 2 2 0 000-4zm-8 2a2 2 0 11-4 0 2 2 0 014 0z" /></svg>
+                <svg className="hidden sm:block w-3.5 h-3.5 text-primary-400 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 3h2l.4 2M7 13h10l4-8H5.4M7 13L5.4 5M7 13l-2.293 2.293c-.63.63-.184 1.707.707 1.707H17m0 0a2 2 0 100 4 2 2 0 000-4zm-8 2a2 2 0 11-4 0 2 2 0 014 0z" /></svg>
                 <span>Products ({productCount})</span>
               </button>
               <button
                 type="button"
                 onClick={() => setItemTypeFilter('supply')}
-                className={`px-2 py-0.5 text-[11px] font-bold rounded-md transition-all flex items-center gap-1 cursor-pointer ${
+                className={`px-1.5 sm:px-2 py-0.5 text-[10px] sm:text-[11px] font-bold rounded-md transition-all flex items-center justify-center gap-1 cursor-pointer whitespace-nowrap ${
                   itemTypeFilter === 'supply'
                     ? 'bg-amber-600 text-white shadow-xs'
                     : 'text-surface-400 hover:text-surface-200'
                 }`}
               >
-                <svg className="w-4 h-4 text-primary-400" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4" /></svg>
+                <svg className="hidden sm:block w-3.5 h-3.5 text-primary-400 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4" /></svg>
                 <span>Supplies ({supplyCount})</span>
               </button>
             </div>
@@ -1217,7 +1225,7 @@ export function ReorderPage() {
       </div>
 
       {/* Main Table Container (Pure Table - Fills 100% of remaining vertical screen height) */}
-      <div className="flex-1 min-h-0 bg-surface-900 rounded-xl border border-surface-700/60 flex flex-col overflow-hidden shadow-sm">
+      <div className="flex-1 min-h-[240px] sm:min-h-0 bg-surface-900 rounded-xl border border-surface-700/60 flex flex-col overflow-hidden shadow-sm">
         {loading ? (
           <div className="flex justify-center py-16">
             <div className="w-8 h-8 border-3 border-primary-500/30 border-t-primary-500 rounded-full animate-spin" />
@@ -1232,19 +1240,19 @@ export function ReorderPage() {
             <table className="w-full text-left border-collapse whitespace-nowrap">
               <thead className="sticky top-0 bg-surface-900 border-b border-surface-700/60 z-20 shadow-sm">
                 <tr>
-                  <th className="px-2 py-1.5 text-[11px] font-bold text-surface-300 uppercase tracking-wider text-left min-w-[120px] sm:min-w-[160px]">
+                  <th className="px-2 py-1.5 text-[11px] font-bold text-surface-300 uppercase tracking-wider text-left min-w-[85px] sm:min-w-[160px]">
                     PRODUCT
                   </th>
-                  <th className="px-1.5 py-1.5 text-[11px] font-bold text-surface-200 uppercase tracking-wider text-center min-w-[76px] sm:min-w-[86px]" title={isBbqCategory ? 'Target Prep Limit' : 'Par Stock / Target'}>
+                  <th className="px-1 py-1.5 text-[11px] font-bold text-surface-200 uppercase tracking-wider text-center min-w-[48px] sm:min-w-[86px]" title={isBbqCategory ? 'Target Prep Limit' : 'Par Stock / Target'}>
                     TARGET
                   </th>
-                  <th className="px-1.5 py-1.5 text-[11px] font-bold text-purple-300 uppercase tracking-wider text-center min-w-[55px] sm:min-w-[65px]" title="Suggested Replenishment Qty">
+                  <th className="px-1 py-1.5 text-[11px] font-bold text-purple-300 uppercase tracking-wider text-center min-w-[38px] sm:min-w-[65px]" title="Suggested Replenishment Qty">
                     SUGG
                   </th>
-                  <th className="px-1.5 py-1.5 text-[11px] font-bold text-primary-300 uppercase tracking-wider text-center min-w-[76px] sm:min-w-[86px]" title="Order Quantity">
+                  <th className="px-1 py-1.5 text-[11px] font-bold text-primary-300 uppercase tracking-wider text-center min-w-[48px] sm:min-w-[86px]" title="Order Quantity">
                     ORDER
                   </th>
-                  <th className="px-2 py-1.5 text-[11px] font-bold text-amber-300 uppercase tracking-wider text-right min-w-[75px] sm:min-w-[85px]" title="Total Cost">
+                  <th className="px-2 py-1.5 text-[11px] font-bold text-amber-300 uppercase tracking-wider text-right min-w-[54px] sm:min-w-[85px]" title="Total Cost">
                     TOTAL
                   </th>
                 </tr>
@@ -1273,7 +1281,7 @@ export function ReorderPage() {
                             src={catProd?.image_path}
                             alt={item.product_name}
                             category={item.category_name}
-                            className="w-8 h-8 rounded-lg"
+                            className="hidden sm:block w-8 h-8 rounded-lg shrink-0"
                           />
                           <div className="min-w-0 flex-1">
                             <div className="flex items-center gap-1 flex-wrap">
@@ -1363,7 +1371,7 @@ export function ReorderPage() {
                             onFocus={e => e.target.select()}
                             onClick={e => (e.target as HTMLInputElement).select()}
                             onChange={e => handleItemChange(item.product_name, 'target_stock', e.target.value)}
-                            className="w-18 sm:w-20 h-7.5 mx-auto px-1 text-center rounded-lg bg-surface-800 border border-surface-700 text-surface-100 text-xs font-bold tabular-nums [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none focus:border-primary-400 focus:outline-none"
+                            className="w-11 sm:w-20 h-7 mx-auto px-1 text-center rounded-lg bg-surface-800 border border-surface-700 text-surface-100 text-xs font-bold tabular-nums [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none focus:border-primary-400 focus:outline-none"
                             title={isBbqCategory ? 'Target Prep Limit' : 'Par Stock / Target'}
                           />
                         ) : (
@@ -1392,7 +1400,7 @@ export function ReorderPage() {
                             onFocus={e => e.target.select()}
                             onClick={e => (e.target as HTMLInputElement).select()}
                             onChange={e => handleItemChange(item.product_name, 'order_qty', e.target.value)}
-                            className="w-18 sm:w-20 h-7.5 mx-auto px-1 text-center rounded-lg bg-surface-800 border border-primary-500/50 text-primary-300 text-xs font-black tabular-nums [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none focus:border-primary-400 focus:outline-none"
+                            className="w-11 sm:w-20 h-7 mx-auto px-1 text-center rounded-lg bg-surface-800 border border-primary-500/50 text-primary-300 text-xs font-black tabular-nums [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none focus:border-primary-400 focus:outline-none"
                             title="Order quantity"
                           />
                         ) : (
@@ -1416,7 +1424,7 @@ export function ReorderPage() {
 
         {/* Pinned Card Footer: Unified Single-Line Summary */}
         {sheet && displayedItems.length > 0 && (
-          <div className="flex-shrink-0 px-2.5 sm:px-3 py-1.5 bg-surface-900 border-t border-surface-700/60 flex items-center justify-between text-[11px] sm:text-xs flex-nowrap gap-1">
+          <div className="flex-shrink-0 px-2.5 sm:px-3 py-1.5 bg-surface-900 border-t border-surface-700/60 flex items-center justify-between text-[11px] sm:text-xs flex-wrap gap-1.5">
             <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0 whitespace-nowrap">
               <span className="text-surface-400">
                 Total: <strong className="text-surface-200">{displayedItems.length} items</strong>

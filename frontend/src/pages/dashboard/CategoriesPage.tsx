@@ -9,7 +9,6 @@ import { BusinessFilterRibbon } from '../../components/common/BusinessFilterRibb
  */
 
 import { useState, useEffect, useMemo, useCallback } from 'react';
-import { createPortal } from 'react-dom';
 import { fetchCategories, createCategory, updateCategory, deleteCategory } from '../../api/endpoints';
 import { replaceAllCategories, getAllCategories, saveLocalCategory, deleteLocalCategory } from '../../db/productRepository';
 import { addPendingMutation, removeMutationByTempId } from '../../db/mutationRepository';
@@ -17,6 +16,9 @@ import { useSyncStore } from '../../features/sync/syncStore';
 import type { Category, BusinessType, BusinessDepartment } from '../../types/product';
 import { getAllBusinessDepartments } from '../../utils/businessStorage';
 import { BusinessDepartmentModal } from '../../components/categories/BusinessDepartmentModal';
+import { showToast, confirmAction } from '../../utils/uiFeedback';
+import { AnchoredPopover } from '../../components/common/AnchoredPopover';
+import { CategoryIcon } from '../../components/common/CategoryIcon';
 
 export function CategoriesPage() {
   const [categories, setCategories] = useState<(Category & { is_pending?: boolean })[]>([]);
@@ -155,7 +157,7 @@ export function CategoriesPage() {
       }
       useSyncStore.getState().refreshCounts();
     } catch (err) {
-      alert(err instanceof Error ? err.message : 'Delete failed');
+      showToast(err instanceof Error ? err.message : 'Delete failed', 'error');
     } finally {
       setDeleteConfirm(null);
       loadCategories();
@@ -206,10 +208,16 @@ export function CategoriesPage() {
 
   async function handleCleanupEmptyCategories() {
     if (emptyCategoriesInDept.length === 0) {
-      alert('No empty categories found in ' + activeDeptInfo?.label);
+      showToast('No empty categories found in ' + activeDeptInfo?.label, 'info');
       return;
     }
-    if (!window.confirm(`Are you sure you want to remove ${emptyCategoriesInDept.length} empty categories with no products in ${activeDeptInfo?.label}?`)) {
+    const ok = await confirmAction({
+      title: 'Remove Empty Categories?',
+      message: `Are you sure you want to remove ${emptyCategoriesInDept.length} empty categories with no products in ${activeDeptInfo?.label}?`,
+      confirmLabel: 'Remove',
+      variant: 'danger',
+    });
+    if (!ok) {
       return;
     }
     setCleaningUp(true);
@@ -226,14 +234,14 @@ export function CategoriesPage() {
       await loadCategories();
       useSyncStore.getState().refreshCounts();
     } catch (err) {
-      alert('Failed to delete empty categories: ' + String(err));
+      showToast('Failed to delete empty categories: ' + String(err), 'error');
     } finally {
       setCleaningUp(false);
     }
   }
 
   return (
-    <div className="flex-1 min-h-0 flex flex-col space-y-2.5 sm:space-y-3.5 animate-fade-in pb-16 lg:pb-0">
+    <div className="flex-1 min-h-0 flex flex-col space-y-2.5 sm:space-y-3.5 animate-fade-in">
       {/* ── ROW 1: Standard Compact Page Header ── */}
       <div className="flex-shrink-0 flex items-center justify-between gap-2 flex-wrap sm:flex-nowrap">
         <div className="flex items-center gap-2 sm:gap-3 min-w-0">
@@ -295,7 +303,7 @@ export function CategoriesPage() {
             <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M12 4v16m8-8H4" />
             </svg>
-            <span>+ Add Category</span>
+            <span>Add Category</span>
           </button>
         </div>
       </div>
@@ -331,8 +339,8 @@ export function CategoriesPage() {
         />
       </div>
 
-      {/* ── ROW 3: Single Unified Search & Inlined Metrics Bar ── */}
-      <div className="flex-shrink-0 flex items-center gap-1.5 flex-nowrap overflow-x-auto no-scrollbar">
+      {/* ── ROW 3: Responsive Search & Inlined Metrics Bar (No clipping) ── */}
+      <div className="flex-shrink-0 flex items-center gap-1.5 flex-wrap">
         <div className="relative flex-1 min-w-[130px] max-w-xs">
           <svg className="absolute left-2 top-1/2 -translate-y-1/2 w-3 h-3 text-surface-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
@@ -391,7 +399,7 @@ export function CategoriesPage() {
         </div>
       </div>
 {/* Main Table / Cards Card Container */}
-      <div className="flex-1 min-h-0 bg-surface-800/50 rounded-xl border border-surface-800/40 flex flex-col overflow-hidden shadow-sm">
+      <div className="flex-1 min-h-[240px] sm:min-h-0 bg-surface-800/50 rounded-xl border border-surface-800/40 flex flex-col overflow-hidden shadow-sm">
         {/* Content Container */}
         <div className="flex-1 min-h-0 overflow-y-auto">
           {loading ? (
@@ -490,12 +498,12 @@ export function CategoriesPage() {
               <table className="w-full text-left border-collapse text-xs">
                 <thead>
                   <tr className="sticky top-0 bg-surface-900/95 z-10 backdrop-blur-xs border-b border-surface-800/70 text-[10px] font-bold text-surface-400 uppercase tracking-wider">
-                    <th className="px-3 py-2 w-16 text-center">Order</th>
+                    <th className="px-3 py-2 w-16 text-center hidden md:table-cell">Order</th>
                     <th className="px-3 py-2">Category Name</th>
-                    <th className="px-3 py-2">Business Line</th>
-                    <th className="px-3 py-2">Description</th>
+                    <th className="px-3 py-2 hidden md:table-cell">Business Line</th>
+                    <th className="px-3 py-2 hidden lg:table-cell">Description</th>
                     <th className="px-3 py-2 text-center">Products</th>
-                    <th className="px-3 py-2 text-center">Status</th>
+                    <th className="px-3 py-2 text-center hidden sm:table-cell">Status</th>
                     <th className="px-3 py-2 text-right">Actions</th>
                   </tr>
                 </thead>
@@ -504,18 +512,21 @@ export function CategoriesPage() {
                     const dept = departments.find(d => d.id === getDeptOfCategory(cat));
                     return (
                       <tr key={cat.id} className="hover:bg-surface-700/30 transition-colors">
-                        <td className="px-3 py-2 text-center text-surface-400 font-mono">
+                        <td className="px-3 py-2 text-center text-surface-400 font-mono hidden md:table-cell">
                           {cat.sort_order}
                         </td>
-                        <td className="px-3 py-2 font-bold text-surface-100">
-                          {cat.name}
+                        <td className="px-2.5 sm:px-3 py-2 font-bold text-surface-100 max-w-[155px] sm:max-w-none">
+                          <div className="truncate">{cat.name}</div>
+                          <div className="md:hidden text-[10px] font-normal text-surface-400 mt-0.5 truncate">
+                            #{cat.sort_order} • {dept?.label || cat.business_type} • {(cat.is_pending || cat.id < 0) ? 'Pending' : 'Active'}
+                          </div>
                         </td>
-                        <td className="px-3 py-2">
+                        <td className="px-3 py-2 hidden md:table-cell">
                           <span className={`inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-bold border ${dept?.badgeBg || 'bg-surface-700 text-surface-300 border-surface-600'}`}>
                             <span>{dept?.label || cat.business_type}</span>
                           </span>
                         </td>
-                        <td className="px-3 py-2 text-surface-400 max-w-xs truncate">
+                        <td className="px-3 py-2 text-surface-400 max-w-xs truncate hidden lg:table-cell">
                           {cat.description || <span className="italic text-surface-600">—</span>}
                         </td>
                         <td className="px-3 py-2 text-center">
@@ -523,7 +534,7 @@ export function CategoriesPage() {
                             {cat.product_count ?? 0}
                           </span>
                         </td>
-                        <td className="px-3 py-2 text-center">
+                        <td className="px-3 py-2 text-center hidden sm:table-cell">
                           {(cat.is_pending || cat.id < 0) ? (
                             <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/30 whitespace-nowrap">
                               Pending Sync
@@ -605,21 +616,25 @@ export function CategoriesPage() {
       )}
 
       {/* Delete confirmation */}
-      {deleteConfirm && createPortal(
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/60 backdrop-blur-sm">
-          <div className="bg-surface-800 rounded-2xl p-5 sm:p-6 max-w-sm w-full border border-surface-800/80 shadow-2xl animate-fade-in max-h-[90dvh] overflow-y-auto">
-            <h3 className="text-lg font-bold text-surface-100 mb-2">Delete Category?</h3>
-            <p className="text-surface-400 text-sm mb-6">
+      <AnchoredPopover
+        isOpen={Boolean(deleteConfirm)}
+        onClose={() => setDeleteConfirm(null)}
+        width={310}
+        className="space-y-3"
+      >
+        {deleteConfirm && (
+          <>
+            <h3 className="text-sm font-bold text-surface-100">Delete Category?</h3>
+            <p className="text-surface-400 text-xs">
               Delete <strong className="text-surface-200">{deleteConfirm.name}</strong>? Products in this category will become uncategorized.
             </p>
-            <div className="flex gap-3">
-              <button onClick={() => setDeleteConfirm(null)} className="flex-1 px-4 py-2.5 rounded-xl bg-surface-700 text-surface-200 text-sm font-medium hover:bg-surface-600 transition-colors">Cancel</button>
-              <button onClick={handleDelete} className="flex-1 px-4 py-2.5 rounded-xl bg-danger-600 text-white text-sm font-medium hover:bg-danger-500 transition-colors">Delete</button>
+            <div className="flex gap-2 pt-1">
+              <button type="button" onClick={() => setDeleteConfirm(null)} className="flex-1 px-3 py-1.5 rounded-xl bg-surface-700 text-surface-200 text-xs font-medium hover:bg-surface-600 transition-colors cursor-pointer">Cancel</button>
+              <button type="button" onClick={handleDelete} className="flex-1 px-3 py-1.5 rounded-xl bg-danger-600 text-white text-xs font-medium hover:bg-danger-500 transition-colors cursor-pointer">Delete</button>
             </div>
-          </div>
-        </div>,
-        document.body
-      )}
+          </>
+        )}
+      </AnchoredPopover>
     </div>
   );
 }
@@ -657,13 +672,17 @@ function CategoryFormModal({ category, defaultDept, departments, onSave, onClose
     }
   }
 
-  return createPortal(
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/60 backdrop-blur-sm">
-      <div className="bg-surface-800 rounded-2xl p-5 sm:p-6 max-w-md w-full border border-surface-800/80 shadow-2xl animate-fade-in max-h-[90dvh] overflow-y-auto">
-        <div className="flex items-center justify-between mb-4">
-          <h3 className="text-lg font-bold text-surface-100">{category ? 'Edit Category' : 'New Category'}</h3>
-          <button type="button" onClick={onClose} className="p-1 rounded-lg text-surface-400 hover:text-surface-200 hover:bg-surface-700">
-            <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" /></svg>
+  return (
+    <AnchoredPopover
+      isOpen={true}
+      onClose={onClose}
+      width={380}
+      className="max-h-[82dvh] overflow-y-auto"
+    >
+        <div className="flex items-center justify-between mb-3">
+          <h3 className="text-base font-bold text-surface-100">{category ? 'Edit Category' : 'New Category'}</h3>
+          <button type="button" onClick={onClose} className="p-1 rounded-lg text-surface-400 hover:text-surface-200 hover:bg-surface-700 cursor-pointer">
+            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" /></svg>
           </button>
         </div>
         {formError && <div className="mb-4 p-3 rounded-lg bg-danger-500/10 border border-danger-500/30 text-danger-500 text-sm">{formError}</div>}
@@ -685,7 +704,7 @@ function CategoryFormModal({ category, defaultDept, departments, onSave, onClose
                         : 'bg-surface-900 border-surface-800/70 text-surface-300 hover:border-surface-600'
                     }`}
                   >
-                    <span className="text-base">{dept.icon}</span>
+                    <CategoryIcon name={dept.icon || dept.id} className="w-4 h-4 shrink-0" />
                     <span className="truncate">{dept.label}</span>
                   </button>
                 );
@@ -728,8 +747,6 @@ function CategoryFormModal({ category, defaultDept, departments, onSave, onClose
             </button>
           </div>
         </form>
-      </div>
-    </div>,
-    document.body
+    </AnchoredPopover>
   );
 }

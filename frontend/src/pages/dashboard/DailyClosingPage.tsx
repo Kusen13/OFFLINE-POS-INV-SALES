@@ -20,6 +20,8 @@ import { useAuthStore } from '../../features/security/authStore';
 import { type RicePackagingFilter, RICE_PACKAGING_OPTIONS, matchRicePackaging } from '../../utils/ricePackaging';
 import { BusinessFilterRibbon } from '../../components/common/BusinessFilterRibbon';
 import { StaffShiftAuditTab } from '../../components/closing/StaffShiftAuditTab';
+import { showToast, confirmAction } from '../../utils/uiFeedback';
+import { AnchoredPopover } from '../../components/common/AnchoredPopover';
 
 function safeQty(val: number | string | undefined | null, isWeight = false): string {
   const n = parseFloat(String(val ?? 0)) || 0;
@@ -99,6 +101,7 @@ export function DailyClosingPage() {
   // Drawer OPEX / Petty Cash states inside Daily Closing
   const [dayExpenseList, setDayExpenseList] = useState<(Expense & { is_pending?: boolean })[]>([]);
   const [isExpenseModalOpen, setIsExpenseModalOpen] = useState(false);
+  const [expenseAnchorEl, setExpenseAnchorEl] = useState<HTMLElement | null>(null);
   const [isExpenseDrawerExpanded, setIsExpenseDrawerExpanded] = useState(false);
   const [expenseForm, setExpenseForm] = useState({
     category: 'Supplies',
@@ -670,7 +673,9 @@ export function DailyClosingPage() {
       const hasZeroOpening = (openingCash === 0 && prevClosing === undefined);
       if (isToday && isFirstTimeToday && hasZeroOpening && newClosing.total_sold === 0) {
         setShowOpeningCashPrompt(true);
-        setIsCashDrawerOpen(true); // Auto-open the cash drawer section
+        if (typeof window === 'undefined' || window.innerWidth >= 640) {
+          setIsCashDrawerOpen(true); // Auto-open on larger screens; mobile keeps table above the fold via Set Now banner
+        }
       }
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Failed to load closing data');
@@ -791,6 +796,7 @@ export function DailyClosingPage() {
       amount: '',
       isDrawer: true,
     });
+    setExpenseAnchorEl(document.activeElement instanceof HTMLElement ? document.activeElement : null);
     setIsExpenseModalOpen(true);
   };
 
@@ -802,17 +808,18 @@ export function DailyClosingPage() {
       amount: String(exp.amount),
       isDrawer: exp.description.includes('[Petty Cash]') || !exp.description.includes('[Bulsa]'),
     });
+    setExpenseAnchorEl(document.activeElement instanceof HTMLElement ? document.activeElement : null);
     setIsExpenseModalOpen(true);
   };
 
   const handleSaveDrawerExpense = async () => {
     const amt = parseFloat(expenseForm.amount);
     if (isNaN(amt) || amt <= 0) {
-      alert('Please enter a valid expense amount.');
+      showToast('Please enter a valid expense amount.', 'warning');
       return;
     }
     if (!expenseForm.description.trim()) {
-      alert('Please enter expense description or details.');
+      showToast('Please enter expense description or details.', 'warning');
       return;
     }
 
@@ -902,7 +909,7 @@ export function DailyClosingPage() {
       setExpenseForm({ category: 'Supplies', description: '', amount: '', isDrawer: true });
     } catch (err) {
       console.error('Save expense error:', err);
-      alert('Error saving expense: ' + (err instanceof Error ? err.message : String(err)));
+      showToast('Error saving expense: ' + (err instanceof Error ? err.message : String(err)), 'error');
     } finally {
       setSavingExpense(false);
     }
@@ -910,7 +917,13 @@ export function DailyClosingPage() {
 
   const handleDeleteDrawerExpense = async (exp: Expense) => {
     const descDisplay = exp.description.replace('[Petty Cash]', '').trim();
-    if (!window.confirm(`Are you sure you want to delete the expense "${descDisplay}" (${formatCurrency(exp.amount)})?`)) {
+    const ok = await confirmAction({
+      title: 'Delete Expense?',
+      message: `Are you sure you want to delete "${descDisplay}" (${formatCurrency(exp.amount)})?`,
+      confirmLabel: 'Delete',
+      variant: 'danger',
+    });
+    if (!ok) {
       return;
     }
 
@@ -959,7 +972,7 @@ export function DailyClosingPage() {
       useSyncStore.getState().refreshCounts();
     } catch (err) {
       console.error('Delete expense error:', err);
-      alert('Failed to delete expense: ' + (err instanceof Error ? err.message : String(err)));
+      showToast('Failed to delete expense: ' + (err instanceof Error ? err.message : String(err)), 'error');
     }
   };
 
@@ -1090,7 +1103,7 @@ export function DailyClosingPage() {
     const expected = closing.expected_cash_on_hand ?? 0;
 
     if (actual === 0 && expected > 0) {
-      alert('Physical drawer cash is ₱0.00. Please enter your counted cash in Step 4 before finalizing.');
+      showToast('Physical drawer cash is ₱0.00. Please enter your counted cash in Step 4 before finalizing.', 'warning');
       setIsCashDrawerOpen(true);
       return;
     }
@@ -1247,7 +1260,7 @@ Shift Status: ${closing.status === 'FINALIZED' ? 'FINALIZED & CONSOLIDATED' : 'D
       setSuccessMsg('Daily Closing Summary copied to clipboard!');
       setTimeout(() => setSuccessMsg(null), 4000);
     }).catch(() => {
-      alert('Failed to copy to clipboard. Please check clipboard permissions.');
+      showToast('Failed to copy to clipboard. Please check clipboard permissions.', 'error');
     });
   };
 
@@ -1298,11 +1311,11 @@ Shift Status: ${closing.status === 'FINALIZED' ? 'FINALIZED & CONSOLIDATED' : 'D
   return (
     <div className="flex-1 min-h-0 flex flex-col space-y-1.5 sm:space-y-2 animate-fade-in">
       {/* Row 1: Header, Date, Status, and Action Buttons (No cut-offs on mobile) */}
-      <div className="flex-shrink-0 flex items-center justify-between gap-1.5">
+      <div className="flex-shrink-0 flex items-center justify-between gap-1.5 flex-wrap">
         {/* Left: Date & Status */}
-        <div className="flex items-center gap-1.5 shrink-0">
-          <div className="flex items-center gap-1.5 bg-surface-900 border border-surface-700/80 rounded-lg px-2 py-1 shadow-xs">
-            <svg className="w-3.5 h-3.5 text-surface-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+        <div className="flex items-center gap-1 shrink-0">
+          <div className="flex items-center gap-1 bg-surface-900 border border-surface-700/80 rounded-lg px-1.5 sm:px-2 py-1 shadow-xs">
+            <svg className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-surface-400 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
             </svg>
             <input
@@ -1314,11 +1327,11 @@ Shift Status: ${closing.status === 'FINALIZED' ? 'FINALIZED & CONSOLIDATED' : 'D
                 setSelectedDate(val < SYSTEM_START_DATE ? SYSTEM_START_DATE : val);
                 setCurrentPage(1);
               }}
-              className="text-xs bg-transparent text-surface-100 font-semibold cursor-pointer focus:outline-none w-26 sm:w-30"
+              className="text-[11px] sm:text-xs bg-transparent text-surface-100 font-semibold cursor-pointer focus:outline-none w-[98px] sm:w-30"
             />
           </div>
 
-          <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border whitespace-nowrap shadow-xs ${
+          <span className={`px-1.5 sm:px-2 py-0.5 rounded-full text-[10px] font-bold border whitespace-nowrap shadow-xs ${
             closing?.status === 'FINALIZED'
               ? 'bg-success-500/20 text-success-400 border-success-500/30'
               : 'bg-warning-500/20 text-warning-400 border-warning-500/30'
@@ -1343,13 +1356,13 @@ Shift Status: ${closing.status === 'FINALIZED' ? 'FINALIZED & CONSOLIDATED' : 'D
           <button
             type="button"
             onClick={handleCopyDailySummary}
-            className="px-2 py-1 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 border border-sky-500/30 text-xs font-semibold whitespace-nowrap shrink-0 shadow-xs transition-all cursor-pointer flex items-center gap-1 active:scale-95"
+            className="px-1.5 sm:px-2 py-1 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 border border-sky-500/30 text-[11px] sm:text-xs font-semibold whitespace-nowrap shrink-0 shadow-xs transition-all cursor-pointer flex items-center gap-1 active:scale-95"
             title="Copy Daily Closing Summary for Owner (Messenger / SMS)"
           >
             <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" />
             </svg>
-            <span className="hidden xs:inline">Summary</span>
+            <span className="hidden sm:inline">Summary</span>
           </button>
 
           {closing?.status === 'FINALIZED' ? (
@@ -1357,7 +1370,7 @@ Shift Status: ${closing.status === 'FINALIZED' ? 'FINALIZED & CONSOLIDATED' : 'D
               type="button"
               onClick={handleReopen}
               disabled={saving}
-              className="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-xs font-semibold whitespace-nowrap shrink-0 shadow-xs transition-all cursor-pointer flex items-center gap-1 active:scale-95"
+              className="px-2 sm:px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-[11px] sm:text-xs font-semibold whitespace-nowrap shrink-0 shadow-xs transition-all cursor-pointer flex items-center gap-1 active:scale-95"
               title="Unlock to edit counts"
             >
               <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -1371,7 +1384,7 @@ Shift Status: ${closing.status === 'FINALIZED' ? 'FINALIZED & CONSOLIDATED' : 'D
                 type="button"
                 onClick={handleSaveDraft}
                 disabled={saving || loading}
-                className="px-2.5 py-1 rounded-lg bg-primary-600/20 hover:bg-primary-600/30 text-primary-300 border border-primary-500/40 text-xs font-semibold whitespace-nowrap shrink-0 shadow-xs transition-all cursor-pointer flex items-center gap-1 active:scale-95"
+                className="px-2 sm:px-2.5 py-1 rounded-lg bg-primary-600/20 hover:bg-primary-600/30 text-primary-300 border border-primary-500/40 text-[11px] sm:text-xs font-semibold whitespace-nowrap shrink-0 shadow-xs transition-all cursor-pointer flex items-center gap-1 active:scale-95"
                 title="Save draft"
               >
                 <span>{saving ? '...' : 'Save'}</span>
@@ -1381,7 +1394,7 @@ Shift Status: ${closing.status === 'FINALIZED' ? 'FINALIZED & CONSOLIDATED' : 'D
                 type="button"
                 onClick={handleFinalize}
                 disabled={saving || loading}
-                className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-semibold whitespace-nowrap shrink-0 shadow-xs transition-all cursor-pointer flex items-center gap-1 active:scale-95"
+                className="px-2 sm:px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-[11px] sm:text-xs font-semibold whitespace-nowrap shrink-0 shadow-xs transition-all cursor-pointer flex items-center gap-1 active:scale-95"
                 title="Finalize shift and carry over remaining stock"
               >
                 <span>{saving ? '...' : 'Finalize'}</span>
@@ -1467,15 +1480,15 @@ Shift Status: ${closing.status === 'FINALIZED' ? 'FINALIZED & CONSOLIDATED' : 'D
 
       {/* Opening Cash Prompt Banner — shows when no opening cash is set for today */}
       {showOpeningCashPrompt && closing && closing.status !== 'FINALIZED' && (closing.opening_cash ?? 0) === 0 && (
-        <div className="flex items-start gap-2.5 p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/40 text-amber-300 text-xs animate-fade-in">
-          <div className="w-8 h-8 rounded-lg bg-amber-500/20 text-amber-400 border border-amber-500/30 flex items-center justify-center shrink-0">
-            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+        <div className="flex items-center gap-2 p-1.5 sm:p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/40 text-amber-300 text-xs animate-fade-in flex-shrink-0">
+          <div className="w-6 h-6 sm:w-8 sm:h-8 rounded-lg bg-amber-500/20 text-amber-400 border border-amber-500/30 flex items-center justify-center shrink-0">
+            <svg className="w-3.5 h-3.5 sm:w-4 sm:h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 9V7a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2m2 4h10a2 2 0 002-2v-6a2 2 0 00-2-2H9a2 2 0 00-2 2v6a2 2 0 002 2zm7-5a2 2 0 11-4 0 2 2 0 014 0z" />
             </svg>
           </div>
           <div className="flex-1 min-w-0">
-            <p className="font-bold text-amber-200">Set Opening Cash for today!</p>
-            <p className="text-amber-400/80 text-[11px] mt-0.5">
+            <p className="font-bold text-amber-200 truncate">Set Opening Cash for today!</p>
+            <p className="hidden sm:block text-amber-400/80 text-[11px] mt-0.5">
               Opening cash is the starting float in the drawer before today's sales. Enter the amount in the Cash Drawer section below.
             </p>
           </div>
@@ -1500,35 +1513,35 @@ Shift Status: ${closing.status === 'FINALIZED' ? 'FINALIZED & CONSOLIDATED' : 'D
       )}
 
       {/* StoreHub Operational Mode Switcher: Inventory Closing vs Staff Shifts Audit */}
-      <div className="flex-shrink-0 flex items-center justify-between border-b border-surface-800 pb-1.5">
-        <div className="flex items-center gap-1.5">
+      <div className="flex-shrink-0 flex items-center justify-between border-b border-surface-800 pb-1">
+        <div className="flex items-center gap-1.5 w-full sm:w-auto">
           <button
             type="button"
             onClick={() => setOperationalView('inventory')}
-            className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
+            className={`flex-1 sm:flex-initial justify-center px-2.5 sm:px-3 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
               operationalView === 'inventory'
                 ? 'bg-primary-600 text-white shadow-xs'
                 : 'bg-surface-850 hover:bg-surface-800 text-surface-300'
             }`}
           >
-            <svg className="w-3.5 h-3.5 text-primary-300" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <svg className="w-3.5 h-3.5 text-primary-300 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 6l3 1m0 0l-3 9a5.002 5.002 0 006.001 0M6 7l3 9M6 7l6-2m6 2l3-1m-3 1l-3 9a5.002 5.002 0 006.001 0M18 7l3 9m-3-9l-6-2m0-2v2m0 16V5m0 16H9m3 0h3" />
             </svg>
-            <span>Daily Closing & Z-Reading</span>
+            <span>Daily Closing</span><span className="hidden sm:inline">&amp; Z-Reading</span>
           </button>
           <button
             type="button"
             onClick={() => setOperationalView('shifts')}
-            className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
+            className={`flex-1 sm:flex-initial justify-center px-2.5 sm:px-3 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
               operationalView === 'shifts'
                 ? 'bg-primary-600 text-white shadow-xs'
                 : 'bg-surface-850 hover:bg-surface-800 text-surface-300'
             }`}
           >
-            <svg className="w-3.5 h-3.5 text-surface-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <svg className="w-3.5 h-3.5 text-surface-400 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2" />
             </svg>
-            <span>Staff Attendance & Shifts Audit</span>
+            <span>Staff Shifts</span><span className="hidden sm:inline">Audit</span>
           </button>
         </div>
       </div>
@@ -1537,9 +1550,74 @@ Shift Status: ${closing.status === 'FINALIZED' ? 'FINALIZED & CONSOLIDATED' : 'D
         <StaffShiftAuditTab selectedDate={selectedDate} />
       ) : (
         <>
-      {/* Row 2: Business Filter Ribbon & Financial Summary Bar */}
+      {/* Row 2: Guided 3-Step Daily Closing Progress + Business Filter Ribbon */}
       {closing && (
         <div className="flex-shrink-0 space-y-1">
+          {/* Guided 3-Step Bar for Non-Techy Staff (Hidden on small mobile to preserve Above-the-Fold table space) */}
+          <div className="hidden sm:grid sm:grid-cols-3 gap-1.5 p-1.5 rounded-xl bg-surface-900/90 border border-surface-800/70 text-[11px]">
+            <div className="flex items-center gap-2 px-2 py-1 rounded-lg bg-surface-850/80 border border-surface-800/60">
+              <span className="w-5 h-5 rounded-full bg-primary-500/20 text-primary-300 border border-primary-500/30 font-bold text-[10px] flex items-center justify-center shrink-0">
+                1
+              </span>
+              <div className="min-w-0">
+                <p className="font-bold text-surface-100 truncate">Count Stock</p>
+                <p className="text-[10px] text-surface-400 truncate hidden sm:block">Bilangin ang natira / spoilage</p>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setIsCashDrawerOpen(true)}
+              className={`flex items-center gap-2 px-2 py-1 rounded-lg border text-left cursor-pointer transition-colors ${
+                (closing.actual_cash_on_hand ?? 0) > 0
+                  ? 'bg-emerald-950/30 border-emerald-500/30 text-emerald-200'
+                  : 'bg-surface-850/80 border-surface-800/60 hover:border-primary-500/40'
+              }`}
+            >
+              <span
+                className={`w-5 h-5 rounded-full font-bold text-[10px] flex items-center justify-center shrink-0 border ${
+                  (closing.actual_cash_on_hand ?? 0) > 0
+                    ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
+                    : 'bg-amber-500/20 text-amber-300 border-amber-500/30'
+                }`}
+              >
+                {(closing.actual_cash_on_hand ?? 0) > 0 ? '✓' : '2'}
+              </span>
+              <div className="min-w-0">
+                <p className="font-bold text-surface-100 truncate">Count Cash Drawer</p>
+                <p className="text-[10px] text-surface-400 truncate hidden sm:block">
+                  {(closing.actual_cash_on_hand ?? 0) > 0 ? `Counted: ${formatCurrency(closing.actual_cash_on_hand || 0)}` : 'Tap to enter cash on hand'}
+                </p>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleFinalize}
+              className={`flex items-center gap-2 px-2 py-1 rounded-lg border text-left cursor-pointer transition-colors ${
+                closing.status === 'FINALIZED'
+                  ? 'bg-emerald-950/30 border-emerald-500/30 text-emerald-200'
+                  : 'bg-primary-950/30 border-primary-500/30 hover:bg-primary-900/40'
+              }`}
+            >
+              <span
+                className={`w-5 h-5 rounded-full font-bold text-[10px] flex items-center justify-center shrink-0 border ${
+                  closing.status === 'FINALIZED'
+                    ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
+                    : 'bg-primary-500/20 text-primary-300 border-primary-500/40'
+                }`}
+              >
+                {closing.status === 'FINALIZED' ? '✓' : '3'}
+              </span>
+              <div className="min-w-0">
+                <p className="font-bold text-surface-100 truncate">
+                  {closing.status === 'FINALIZED' ? 'Day Finalized' : 'Review & Finalize'}
+                </p>
+                <p className="text-[10px] text-surface-400 truncate hidden sm:block">I-save at i-print ang report</p>
+              </div>
+            </button>
+          </div>
+
           {/* Business Department Filter Ribbon */}
           <BusinessFilterRibbon
             selectedBusiness={selectedDept}
@@ -1552,9 +1630,9 @@ Shift Status: ${closing.status === 'FINALIZED' ? 'FINALIZED & CONSOLIDATED' : 'D
             }}
           />
 
-          <div className="flex items-center justify-between gap-1.5 p-1 px-2 rounded-xl bg-surface-900 border border-surface-800/60 text-xs shadow-xs">
-            {/* Search, Category Dropdown and Bigasan Packaging Dropdown (Single Row) */}
-            <div className="shrink-0 flex items-center gap-1.5 flex-nowrap overflow-x-auto no-scrollbar">
+          <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2 p-2 rounded-xl bg-surface-900 border border-surface-800/60 text-xs shadow-xs">
+            {/* Search, Category Dropdown and Bigasan Packaging Dropdown */}
+            <div className="flex items-center gap-1.5 flex-wrap">
               {/* Search input */}
               <div className="relative flex-1 min-w-[120px] max-w-xs">
                 <svg className="absolute left-2 top-1/2 -translate-y-1/2 w-3 h-3 text-surface-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -1611,27 +1689,27 @@ Shift Status: ${closing.status === 'FINALIZED' ? 'FINALIZED & CONSOLIDATED' : 'D
               )}
             </div>
 
-            {/* Financial KPI Metrics */}
-            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 whitespace-nowrap text-[11px] sm:text-xs">
-              <span className="text-surface-400">
-                Sales: <strong className="text-surface-100 font-extrabold">{formatCurrency(filteredMetrics.sales)}</strong>
-              </span>
-              {(!hideCostFromCashier || isOwner) && (
-                <>
-                  <span className="text-surface-700">•</span>
-                  <span className="text-surface-400">
-                    Profit: <strong className="text-emerald-400 font-extrabold">{formatCurrency(filteredMetrics.profit)}</strong>
-                  </span>
-                </>
-              )}
-            </div>
+            {/* Financial KPI Metrics + Cash Drawer Quick Toggle (Single Slim Row) */}
+            <div className="flex items-center justify-between gap-2 w-full lg:w-auto">
+              <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 whitespace-nowrap text-[11px] sm:text-xs">
+                <span className="text-surface-400">
+                  Sales: <strong className="text-surface-100 font-extrabold">{formatCurrency(filteredMetrics.sales)}</strong>
+                </span>
+                {(!hideCostFromCashier || isOwner) && (
+                  <>
+                    <span className="text-surface-700">•</span>
+                    <span className="text-surface-400">
+                      Profit: <strong className="text-emerald-400 font-extrabold">{formatCurrency(filteredMetrics.profit)}</strong>
+                    </span>
+                  </>
+                )}
+              </div>
 
-            {/* Cash Drawer Quick Toggle Pill */}
-            <div className="flex items-center shrink-0 ml-auto whitespace-nowrap">
+              {/* Cash Drawer Quick Toggle Pill */}
               <button
                 type="button"
                 onClick={() => setIsCashDrawerOpen(prev => !prev)}
-                className={`px-2 py-0.5 rounded-lg text-xs font-bold border transition-all flex items-center gap-1 cursor-pointer ${
+                className={`px-2 py-0.5 rounded-lg text-xs font-bold border transition-all flex items-center gap-1 cursor-pointer shrink-0 whitespace-nowrap ${
                   isBlindActive
                     ? 'bg-amber-500/20 text-amber-300 border-amber-500/40 hover:bg-amber-500/30'
                     : (closing.cash_discrepancy ?? 0) === 0
@@ -1651,7 +1729,7 @@ Shift Status: ${closing.status === 'FINALIZED' ? 'FINALIZED & CONSOLIDATED' : 'D
                     ? `+${formatCurrency(closing.cash_discrepancy || 0)}`
                     : formatCurrency(closing.cash_discrepancy || 0)}
                 </span>
-                <span className="text-[10px]">Drawer</span>
+                {!isBlindActive && <span className="text-[10px]">Drawer</span>}
                 <span className="text-[9px]">{isCashDrawerOpen ? '▲' : '▼'}</span>
               </button>
             </div>
@@ -1924,7 +2002,7 @@ Shift Status: ${closing.status === 'FINALIZED' ? 'FINALIZED & CONSOLIDATED' : 'D
       )}
 
       {/* Main Table Container (Pure Table - Fills 100% of remaining vertical screen height) */}
-      <div className="flex-1 min-h-0 bg-surface-900 rounded-xl border border-surface-700/60 flex flex-col overflow-hidden shadow-sm">
+      <div className="flex-1 min-h-[240px] sm:min-h-0 bg-surface-900 rounded-xl border border-surface-700/60 flex flex-col overflow-hidden shadow-sm">
 
         {loading ? (
           <div className="flex justify-center py-16">
@@ -1947,31 +2025,31 @@ Shift Status: ${closing.status === 'FINALIZED' ? 'FINALIZED & CONSOLIDATED' : 'D
               <table className="w-full text-left border-collapse whitespace-nowrap">
                 <thead className="sticky top-0 bg-surface-900 border-b border-surface-700/60 z-20 shadow-sm">
                   <tr>
-                    <th className="px-2 py-1.5 text-[11px] font-bold text-surface-300 uppercase tracking-wider text-left min-w-[110px] sm:min-w-[140px]">
+                    <th className="px-2 py-1.5 text-[11px] font-bold text-surface-300 uppercase tracking-wider text-left min-w-[78px] sm:min-w-[140px]">
                       PRODUCT
                     </th>
-                    <th className="px-1 py-1.5 text-[11px] font-bold text-yellow-400 uppercase tracking-wider text-center min-w-[62px] sm:min-w-[72px]" title="Leftover stock from yesterday">
+                    <th className="px-1 py-1.5 text-[11px] font-bold text-yellow-400 uppercase tracking-wider text-center min-w-[54px] sm:min-w-[72px] hidden sm:table-cell" title="Leftover stock from yesterday">
                       PREV
                     </th>
-                    <th className="px-1 py-1.5 text-[11px] font-bold text-primary-300 uppercase tracking-wider text-center min-w-[62px] sm:min-w-[72px]" title="Restocked from Re-order Sheet">
+                    <th className="px-1 py-1.5 text-[11px] font-bold text-primary-300 uppercase tracking-wider text-center min-w-[38px] sm:min-w-[72px]" title="Restocked from Re-order Sheet">
                       ORD
                     </th>
-                    <th className="px-1 py-1.5 text-[11px] font-bold text-surface-200 uppercase tracking-wider text-center min-w-[62px] sm:min-w-[72px]" title="Total Prepared = Prev + Ordered">
+                    <th className="px-1 py-1.5 text-[11px] font-bold text-surface-200 uppercase tracking-wider text-center min-w-[38px] sm:min-w-[72px] hidden sm:table-cell" title="Total Prepared = Prev + Ordered">
                       PREP
                     </th>
-                    <th className="px-1 py-1.5 text-[11px] font-bold text-primary-400 uppercase tracking-wider text-center min-w-[62px] sm:min-w-[72px]" title="Sold via POS checkout">
+                    <th className="px-1 py-1.5 text-[11px] font-bold text-primary-400 uppercase tracking-wider text-center min-w-[38px] sm:min-w-[72px]" title="Sold via POS checkout">
                       SOLD
                     </th>
-                    <th className="px-1 py-1.5 text-[11px] font-bold text-surface-200 uppercase tracking-wider text-center bg-surface-800/40 min-w-[66px] sm:min-w-[76px]" title="Unsold stock on tray">
+                    <th className="px-1 py-1.5 text-[11px] font-bold text-surface-200 uppercase tracking-wider text-center bg-surface-800/40 min-w-[40px] sm:min-w-[76px]" title="Unsold stock on tray">
                       TRAY
                     </th>
-                    <th className="px-1 py-1.5 text-[11px] font-bold text-danger-300 uppercase tracking-wider text-center bg-danger-950/20 min-w-[62px] sm:min-w-[72px]" title="Spoiled or damaged stock">
+                    <th className="px-1 py-1.5 text-[11px] font-bold text-danger-300 uppercase tracking-wider text-center bg-danger-950/20 min-w-[38px] sm:min-w-[72px]" title="Spoiled or damaged stock">
                       SPOIL
                     </th>
-                    <th className="px-1 py-1.5 text-[10px] font-bold text-surface-300 uppercase tracking-wider text-center min-w-[46px] sm:min-w-[54px]" title="Discrepancy (Over / Short)">
+                    <th className="px-1 py-1.5 text-[10px] font-bold text-surface-300 uppercase tracking-wider text-center min-w-[30px] sm:min-w-[54px]" title="Discrepancy (Over / Short)">
                       DISC
                     </th>
-                    <th className="px-2 py-1.5 text-[11px] font-bold text-surface-300 uppercase tracking-wider text-right min-w-[65px] sm:min-w-[80px]" title="Sales Revenue and Gross Profit">
+                    <th className="px-2 py-1.5 text-[11px] font-bold text-surface-300 uppercase tracking-wider text-right min-w-[48px] sm:min-w-[80px]" title="Sales Revenue and Gross Profit">
                       TOTAL
                     </th>
                   </tr>
@@ -1981,14 +2059,17 @@ Shift Status: ${closing.status === 'FINALIZED' ? 'FINALIZED & CONSOLIDATED' : 'D
                     const isLocked = closing.status === 'FINALIZED';
                     return (
                       <tr key={item.product_id} className="hover:bg-surface-700/20 transition-colors">
-                        {/* Product Name + Price */}
+                        {/* Product Name + Price (+ Prev on mobile) */}
                         <td className="px-2 py-2 sm:py-2.5">
                           <p className="text-surface-100 font-semibold text-xs truncate max-w-[90px] sm:max-w-none">{item.product_name}</p>
-                          <span className="text-amber-400 font-bold text-[10px]">{formatCurrency(item.selling_price)}</span>
+                          <span className="text-amber-400 font-bold text-[10px]">
+                            {formatCurrency(item.selling_price)}
+                            <span className="sm:hidden text-surface-400 font-normal"> • {safeQty(item.prev_stock)} prev</span>
+                          </span>
                         </td>
 
                         {/* PREV — Yesterday's unsold (prev_stock) */}
-                        <td className="px-0.5 py-2 sm:py-2.5 text-center text-xs font-bold text-yellow-400 whitespace-nowrap">
+                        <td className="px-0.5 py-2 sm:py-2.5 text-center text-xs font-bold text-yellow-400 whitespace-nowrap hidden sm:table-cell">
                           {isLocked ? (
                             safeQty(item.prev_stock)
                           ) : (
@@ -1999,7 +2080,7 @@ Shift Status: ${closing.status === 'FINALIZED' ? 'FINALIZED & CONSOLIDATED' : 'D
                               onFocus={e => e.target.select()}
                               onClick={e => (e.target as HTMLInputElement).select()}
                               onChange={e => handleUpdateItem(item.product_id, 'prev_stock', e.target.value === '' ? 0 : parseInt(e.target.value) || 0)}
-                              className="w-16 sm:w-18 h-7.5 mx-auto px-1 py-0.5 text-center rounded-lg bg-surface-800 border border-yellow-500/50 text-yellow-300 text-xs font-bold tabular-nums [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none focus:border-yellow-400 focus:ring-1 focus:ring-yellow-500/50 focus:outline-none"
+                              className="w-9 sm:w-16 h-7 mx-auto px-0.5 sm:px-1 py-0.5 text-center rounded-lg bg-surface-800 border border-yellow-500/50 text-yellow-300 text-xs font-bold tabular-nums [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none focus:border-yellow-400 focus:ring-1 focus:ring-yellow-500/50 focus:outline-none"
                             />
                           )}
                         </td>
@@ -2016,13 +2097,13 @@ Shift Status: ${closing.status === 'FINALIZED' ? 'FINALIZED & CONSOLIDATED' : 'D
                               onFocus={e => e.target.select()}
                               onClick={e => (e.target as HTMLInputElement).select()}
                               onChange={e => handleUpdateItem(item.product_id, 'received_qty', e.target.value === '' ? 0 : parseInt(e.target.value) || 0)}
-                              className="w-16 sm:w-18 h-7.5 mx-auto px-1 py-0.5 text-center rounded-lg bg-surface-800 border border-primary-500/50 text-primary-300 text-xs font-bold tabular-nums [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none focus:border-primary-400 focus:ring-1 focus:ring-primary-500/50 focus:outline-none"
+                              className="w-9 sm:w-16 h-7 mx-auto px-0.5 sm:px-1 py-0.5 text-center rounded-lg bg-surface-800 border border-primary-500/50 text-primary-300 text-xs font-bold tabular-nums [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none focus:border-primary-400 focus:ring-1 focus:ring-primary-500/50 focus:outline-none"
                             />
                           )}
                         </td>
 
                         {/* Total Qty. Prepared (prepared_qty) */}
-                        <td className="px-0.5 py-2 sm:py-2.5 text-center text-xs font-bold text-surface-100 whitespace-nowrap">
+                        <td className="px-0.5 py-2 sm:py-2.5 text-center text-xs font-bold text-surface-100 whitespace-nowrap hidden sm:table-cell">
                           {isLocked ? (
                             safeQty(item.prepared_qty)
                           ) : (
@@ -2033,7 +2114,7 @@ Shift Status: ${closing.status === 'FINALIZED' ? 'FINALIZED & CONSOLIDATED' : 'D
                               onFocus={e => e.target.select()}
                               onClick={e => (e.target as HTMLInputElement).select()}
                               onChange={e => handleUpdateItem(item.product_id, 'prepared_qty', e.target.value === '' ? 0 : parseInt(e.target.value) || 0)}
-                              className="w-16 sm:w-18 h-7.5 mx-auto px-1 py-0.5 text-center rounded-lg bg-surface-800 border border-surface-600 text-surface-100 text-xs font-bold tabular-nums [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none focus:border-surface-400 focus:ring-1 focus:ring-surface-400/50 focus:outline-none"
+                              className="w-9 sm:w-16 h-7 mx-auto px-0.5 sm:px-1 py-0.5 text-center rounded-lg bg-surface-800 border border-surface-600 text-surface-100 text-xs font-bold tabular-nums [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none focus:border-surface-400 focus:ring-1 focus:ring-surface-400/50 focus:outline-none"
                             />
                           )}
                         </td>
@@ -2050,7 +2131,7 @@ Shift Status: ${closing.status === 'FINALIZED' ? 'FINALIZED & CONSOLIDATED' : 'D
                               onFocus={e => e.target.select()}
                               onClick={e => (e.target as HTMLInputElement).select()}
                               onChange={e => handleUpdateItem(item.product_id, 'sold_qty', e.target.value === '' ? 0 : parseInt(e.target.value) || 0)}
-                              className="w-16 sm:w-18 h-7.5 mx-auto px-1 py-0.5 text-center rounded-lg bg-surface-800 border border-primary-500/50 text-primary-300 text-xs font-bold tabular-nums [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none focus:border-primary-400 focus:ring-1 focus:ring-primary-500/50 focus:outline-none"
+                              className="w-9 sm:w-16 h-7 mx-auto px-0.5 sm:px-1 py-0.5 text-center rounded-lg bg-surface-800 border border-primary-500/50 text-primary-300 text-xs font-bold tabular-nums [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none focus:border-primary-400 focus:ring-1 focus:ring-primary-500/50 focus:outline-none"
                             />
                           )}
                         </td>
@@ -2067,7 +2148,7 @@ Shift Status: ${closing.status === 'FINALIZED' ? 'FINALIZED & CONSOLIDATED' : 'D
                               onFocus={e => e.target.select()}
                               onClick={e => (e.target as HTMLInputElement).select()}
                               onChange={e => handleUpdateItem(item.product_id, 'unsold_qty', e.target.value === '' ? 0 : parseInt(e.target.value) || 0)}
-                              className="w-16 sm:w-18 h-7.5 mx-auto px-1 py-0.5 text-center rounded-lg bg-surface-800 border border-surface-600 text-surface-100 text-xs font-bold tabular-nums [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none focus:border-primary-500 focus:ring-1 focus:ring-primary-500/50 focus:outline-none"
+                              className="w-9 sm:w-16 h-7 mx-auto px-0.5 sm:px-1 py-0.5 text-center rounded-lg bg-surface-800 border border-surface-600 text-surface-100 text-xs font-bold tabular-nums [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none focus:border-primary-500 focus:ring-1 focus:ring-primary-500/50 focus:outline-none"
                             />
                           )}
                         </td>
@@ -2084,7 +2165,7 @@ Shift Status: ${closing.status === 'FINALIZED' ? 'FINALIZED & CONSOLIDATED' : 'D
                               onFocus={e => e.target.select()}
                               onClick={e => (e.target as HTMLInputElement).select()}
                               onChange={e => handleUpdateItem(item.product_id, 'spoilage_qty', e.target.value === '' ? 0 : parseInt(e.target.value) || 0)}
-                              className="w-16 sm:w-18 h-7.5 mx-auto px-1 py-0.5 text-center rounded-lg bg-surface-800 border border-danger-500/50 text-danger-300 text-xs font-bold tabular-nums [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none focus:border-danger-400 focus:ring-1 focus:ring-danger-500/50 focus:outline-none"
+                              className="w-9 sm:w-16 h-7 mx-auto px-0.5 sm:px-1 py-0.5 text-center rounded-lg bg-surface-800 border border-danger-500/50 text-danger-300 text-xs font-bold tabular-nums [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none focus:border-danger-400 focus:ring-1 focus:ring-danger-500/50 focus:outline-none"
                             />
                           )}
                         </td>
@@ -2117,31 +2198,31 @@ Shift Status: ${closing.status === 'FINALIZED' ? 'FINALIZED & CONSOLIDATED' : 'D
               <table className="w-full text-left border-collapse whitespace-nowrap">
                 <thead className="sticky top-0 bg-surface-900 border-b border-surface-700/60 z-20 shadow-sm">
                   <tr>
-                    <th className="px-2 py-1.5 text-[11px] font-bold text-surface-300 uppercase tracking-wider text-left min-w-[120px] sm:min-w-[150px]">
+                    <th className="px-2 py-1.5 text-[11px] font-bold text-surface-300 uppercase tracking-wider text-left min-w-[78px] sm:min-w-[150px]">
                       PRODUCT
                     </th>
-                    <th className="px-1 py-1.5 text-[11px] font-bold text-yellow-400 uppercase tracking-wider text-center min-w-[84px] sm:min-w-[94px]" title="Leftover stock from yesterday">
+                    <th className="px-1 py-1.5 text-[11px] font-bold text-yellow-400 uppercase tracking-wider text-center min-w-[54px] sm:min-w-[94px] hidden sm:table-cell" title="Leftover stock from yesterday">
                       PREV
                     </th>
-                    <th className="px-1 py-1.5 text-[11px] font-bold text-primary-300 uppercase tracking-wider text-center min-w-[84px] sm:min-w-[94px]" title="Restocked quantity">
+                    <th className="px-1 py-1.5 text-[11px] font-bold text-primary-300 uppercase tracking-wider text-center min-w-[38px] sm:min-w-[94px]" title="Restocked quantity">
                       ORD
                     </th>
-                    <th className="px-1 py-1.5 text-[11px] font-bold text-surface-100 uppercase tracking-wider text-center min-w-[84px] sm:min-w-[94px]" title="Total Prepared = Prev + Ordered">
+                    <th className="px-1 py-1.5 text-[11px] font-bold text-surface-100 uppercase tracking-wider text-center min-w-[54px] sm:min-w-[94px] hidden sm:table-cell" title="Total Prepared = Prev + Ordered">
                       PREP
                     </th>
-                    <th className="px-1 py-1.5 text-[11px] font-bold text-primary-400 uppercase tracking-wider text-center min-w-[84px] sm:min-w-[94px]" title="Sold via POS checkout">
+                    <th className="px-1 py-1.5 text-[11px] font-bold text-primary-400 uppercase tracking-wider text-center min-w-[38px] sm:min-w-[94px]" title="Sold via POS checkout">
                       SOLD
                     </th>
-                    <th className="px-1 py-1.5 text-[11px] font-bold text-surface-200 uppercase tracking-wider text-center bg-surface-800/40 min-w-[88px] sm:min-w-[98px]" title="Remaining unsold stock">
+                    <th className="px-1 py-1.5 text-[11px] font-bold text-surface-200 uppercase tracking-wider text-center bg-surface-800/40 min-w-[40px] sm:min-w-[98px]" title="Remaining unsold stock">
                       REMAIN
                     </th>
-                    <th className="px-1 py-1.5 text-[11px] font-bold text-danger-300 uppercase tracking-wider text-center bg-danger-950/20 min-w-[84px] sm:min-w-[94px]" title="Spoiled or waste stock">
+                    <th className="px-1 py-1.5 text-[11px] font-bold text-danger-300 uppercase tracking-wider text-center bg-danger-950/20 min-w-[38px] sm:min-w-[94px]" title="Spoiled or waste stock">
                       SPOIL
                     </th>
-                    <th className="px-1 py-1.5 text-[10px] font-bold text-surface-300 uppercase tracking-wider text-center min-w-[46px] sm:min-w-[54px]" title="Discrepancy (Over / Short)">
+                    <th className="px-1 py-1.5 text-[10px] font-bold text-surface-300 uppercase tracking-wider text-center min-w-[30px] sm:min-w-[54px]" title="Discrepancy (Over / Short)">
                       DISC
                     </th>
-                    <th className="px-2 py-1.5 text-[11px] font-bold text-surface-300 uppercase tracking-wider text-right min-w-[65px] sm:min-w-[80px]" title="Sales Revenue and Gross Profit">
+                    <th className="px-2 py-1.5 text-[11px] font-bold text-surface-300 uppercase tracking-wider text-right min-w-[48px] sm:min-w-[80px]" title="Sales Revenue and Gross Profit">
                       TOTAL
                     </th>
                   </tr>
@@ -2190,7 +2271,7 @@ Shift Status: ${closing.status === 'FINALIZED' ? 'FINALIZED & CONSOLIDATED' : 'D
                         </td>
 
                         {/* PREV — Yesterday's unsold (prev_stock) */}
-                        <td className="px-0.5 py-2 sm:py-2.5 text-center text-xs font-bold text-yellow-400 whitespace-nowrap">
+                        <td className="px-0.5 py-2 sm:py-2.5 text-center text-xs font-bold text-yellow-400 whitespace-nowrap hidden sm:table-cell">
                           {isLocked ? (
                             safeQty(item.prev_stock, isItemWeight)
                           ) : (
@@ -2201,7 +2282,7 @@ Shift Status: ${closing.status === 'FINALIZED' ? 'FINALIZED & CONSOLIDATED' : 'D
                               onFocus={e => e.target.select()}
                               onClick={e => (e.target as HTMLInputElement).select()}
                               onChange={e => handleUpdateItem(item.product_id, 'prev_stock', e.target.value)}
-                              className="w-20 sm:w-22 h-7.5 mx-auto px-1 py-0.5 text-center rounded-lg bg-surface-800 border border-yellow-500/50 text-yellow-300 text-xs font-bold tabular-nums [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none focus:border-yellow-400 focus:ring-1 focus:ring-yellow-500/50 focus:outline-none"
+                              className="w-9 sm:w-20 h-7 mx-auto px-0.5 sm:px-1 py-0.5 text-center rounded-lg bg-surface-800 border border-yellow-500/50 text-yellow-300 text-xs font-bold tabular-nums [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none focus:border-yellow-400 focus:ring-1 focus:ring-yellow-500/50 focus:outline-none"
                             />
                           )}
                         </td>
@@ -2218,13 +2299,13 @@ Shift Status: ${closing.status === 'FINALIZED' ? 'FINALIZED & CONSOLIDATED' : 'D
                               onFocus={e => e.target.select()}
                               onClick={e => (e.target as HTMLInputElement).select()}
                               onChange={e => handleUpdateItem(item.product_id, 'received_qty', e.target.value)}
-                              className="w-20 sm:w-22 h-7.5 mx-auto px-1 py-0.5 text-center rounded-lg bg-surface-800 border border-primary-500/50 text-primary-300 text-xs font-bold tabular-nums [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none focus:border-primary-400 focus:ring-1 focus:ring-primary-500/50 focus:outline-none"
+                              className="w-9 sm:w-20 h-7 mx-auto px-0.5 sm:px-1 py-0.5 text-center rounded-lg bg-surface-800 border border-primary-500/50 text-primary-300 text-xs font-bold tabular-nums [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none focus:border-primary-400 focus:ring-1 focus:ring-primary-500/50 focus:outline-none"
                             />
                           )}
                         </td>
 
                         {/* PREP — Total Prepared = Prev + Ordered */}
-                        <td className="px-0.5 py-2 sm:py-2.5 text-center text-xs font-bold text-surface-100 whitespace-nowrap">
+                        <td className="px-0.5 py-2 sm:py-2.5 text-center text-xs font-bold text-surface-100 whitespace-nowrap hidden sm:table-cell">
                           {isLocked ? (
                             safeQty(item.prepared_qty, isItemWeight)
                           ) : (
@@ -2235,7 +2316,7 @@ Shift Status: ${closing.status === 'FINALIZED' ? 'FINALIZED & CONSOLIDATED' : 'D
                               onFocus={e => e.target.select()}
                               onClick={e => (e.target as HTMLInputElement).select()}
                               onChange={e => handleUpdateItem(item.product_id, 'prepared_qty', e.target.value)}
-                              className="w-20 sm:w-22 h-7.5 mx-auto px-1 py-0.5 text-center rounded-lg bg-surface-800 border border-surface-600 text-surface-100 text-xs font-bold tabular-nums [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none focus:border-surface-400 focus:ring-1 focus:ring-surface-400/50 focus:outline-none"
+                              className="w-9 sm:w-20 h-7 mx-auto px-0.5 sm:px-1 py-0.5 text-center rounded-lg bg-surface-800 border border-surface-600 text-surface-100 text-xs font-bold tabular-nums [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none focus:border-surface-400 focus:ring-1 focus:ring-surface-400/50 focus:outline-none"
                             />
                           )}
                         </td>
@@ -2252,7 +2333,7 @@ Shift Status: ${closing.status === 'FINALIZED' ? 'FINALIZED & CONSOLIDATED' : 'D
                               onFocus={e => e.target.select()}
                               onClick={e => (e.target as HTMLInputElement).select()}
                               onChange={e => handleUpdateItem(item.product_id, 'sold_qty', e.target.value)}
-                              className="w-20 sm:w-22 h-7.5 mx-auto px-1 py-0.5 text-center rounded-lg bg-surface-800 border border-primary-500/50 text-primary-300 text-xs font-bold tabular-nums [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none focus:border-primary-400 focus:ring-1 focus:ring-primary-500/50 focus:outline-none"
+                              className="w-9 sm:w-20 h-7 mx-auto px-0.5 sm:px-1 py-0.5 text-center rounded-lg bg-surface-800 border border-primary-500/50 text-primary-300 text-xs font-bold tabular-nums [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none focus:border-primary-400 focus:ring-1 focus:ring-primary-500/50 focus:outline-none"
                             />
                           )}
                         </td>
@@ -2269,7 +2350,7 @@ Shift Status: ${closing.status === 'FINALIZED' ? 'FINALIZED & CONSOLIDATED' : 'D
                               onFocus={e => e.target.select()}
                               onClick={e => (e.target as HTMLInputElement).select()}
                               onChange={e => handleUpdateItem(item.product_id, 'unsold_qty', e.target.value)}
-                              className="w-20 sm:w-22 h-7.5 mx-auto px-1 py-0.5 text-center rounded-lg bg-surface-800 border border-surface-600 text-surface-100 text-xs font-bold tabular-nums [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none focus:border-primary-500 focus:ring-1 focus:ring-primary-500/50 focus:outline-none"
+                              className="w-9 sm:w-20 h-7 mx-auto px-0.5 sm:px-1 py-0.5 text-center rounded-lg bg-surface-800 border border-surface-600 text-surface-100 text-xs font-bold tabular-nums [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none focus:border-primary-500 focus:ring-1 focus:ring-primary-500/50 focus:outline-none"
                             />
                           )}
                         </td>
@@ -2286,7 +2367,7 @@ Shift Status: ${closing.status === 'FINALIZED' ? 'FINALIZED & CONSOLIDATED' : 'D
                               onFocus={e => e.target.select()}
                               onClick={e => (e.target as HTMLInputElement).select()}
                               onChange={e => handleUpdateItem(item.product_id, 'spoilage_qty', e.target.value)}
-                              className="w-20 sm:w-22 h-7.5 mx-auto px-1 py-0.5 text-center rounded-lg bg-surface-800 border border-danger-500/50 text-danger-300 text-xs font-bold tabular-nums [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none focus:border-danger-400 focus:ring-1 focus:ring-danger-500/50 focus:outline-none"
+                              className="w-9 sm:w-20 h-7 mx-auto px-0.5 sm:px-1 py-0.5 text-center rounded-lg bg-surface-800 border border-danger-500/50 text-danger-300 text-xs font-bold tabular-nums [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none focus:border-danger-400 focus:ring-1 focus:ring-danger-500/50 focus:outline-none"
                             />
                           )}
                         </td>
@@ -2319,31 +2400,31 @@ Shift Status: ${closing.status === 'FINALIZED' ? 'FINALIZED & CONSOLIDATED' : 'D
               <table className="w-full text-left border-collapse whitespace-nowrap">
                 <thead className="sticky top-0 bg-surface-900 border-b border-surface-700/60 z-20 shadow-sm">
                   <tr>
-                    <th className="px-2 py-1.5 text-[11px] font-bold text-surface-300 uppercase tracking-wider text-left min-w-[110px] sm:min-w-[140px]">
+                    <th className="px-2 py-1.5 text-[11px] font-bold text-surface-300 uppercase tracking-wider text-left min-w-[78px] sm:min-w-[140px]">
                       PRODUCT
                     </th>
-                    <th className="px-1 py-1.5 text-[11px] font-bold text-yellow-400 uppercase tracking-wider text-center min-w-[62px] sm:min-w-[72px]" title="Leftover stock from yesterday">
+                    <th className="px-1 py-1.5 text-[11px] font-bold text-yellow-400 uppercase tracking-wider text-center min-w-[54px] sm:min-w-[72px] hidden sm:table-cell" title="Leftover stock from yesterday">
                       PREV
                     </th>
-                    <th className="px-1 py-1.5 text-[11px] font-bold text-primary-300 uppercase tracking-wider text-center min-w-[62px] sm:min-w-[72px]" title="Restocked quantity">
+                    <th className="px-1 py-1.5 text-[11px] font-bold text-primary-300 uppercase tracking-wider text-center min-w-[38px] sm:min-w-[72px]" title="Restocked quantity">
                       ORD
                     </th>
-                    <th className="px-1 py-1.5 text-[11px] font-bold text-surface-100 uppercase tracking-wider text-center min-w-[62px] sm:min-w-[72px]" title="Total Prepared = Prev + Ordered">
+                    <th className="px-1 py-1.5 text-[11px] font-bold text-surface-100 uppercase tracking-wider text-center min-w-[54px] sm:min-w-[72px] hidden sm:table-cell" title="Total Prepared = Prev + Ordered">
                       PREP
                     </th>
-                    <th className="px-1 py-1.5 text-[11px] font-bold text-primary-400 uppercase tracking-wider text-center min-w-[62px] sm:min-w-[72px]" title="Sold via POS checkout">
+                    <th className="px-1 py-1.5 text-[11px] font-bold text-primary-400 uppercase tracking-wider text-center min-w-[38px] sm:min-w-[72px]" title="Sold via POS checkout">
                       SOLD
                     </th>
-                    <th className="px-1 py-1.5 text-[11px] font-bold text-surface-200 uppercase tracking-wider text-center bg-surface-800/40 min-w-[66px] sm:min-w-[76px]" title="Remaining unsold stock">
+                    <th className="px-1 py-1.5 text-[11px] font-bold text-surface-200 uppercase tracking-wider text-center bg-surface-800/40 min-w-[40px] sm:min-w-[76px]" title="Remaining unsold stock">
                       REMAIN
                     </th>
-                    <th className="px-1 py-1.5 text-[11px] font-bold text-danger-300 uppercase tracking-wider text-center bg-danger-950/20 min-w-[62px] sm:min-w-[72px]" title="Spoiled, expired, or damaged">
+                    <th className="px-1 py-1.5 text-[11px] font-bold text-danger-300 uppercase tracking-wider text-center bg-danger-950/20 min-w-[38px] sm:min-w-[72px]" title="Spoiled, expired, or damaged">
                       SPOIL
                     </th>
-                    <th className="px-1 py-1.5 text-[10px] font-bold text-surface-300 uppercase tracking-wider text-center min-w-[46px] sm:min-w-[54px]" title="Discrepancy (Over / Short)">
+                    <th className="px-1 py-1.5 text-[10px] font-bold text-surface-300 uppercase tracking-wider text-center min-w-[30px] sm:min-w-[54px]" title="Discrepancy (Over / Short)">
                       DISC
                     </th>
-                    <th className="px-2 py-1.5 text-[11px] font-bold text-surface-300 uppercase tracking-wider text-right min-w-[65px] sm:min-w-[80px]" title="Sales Revenue and Gross Profit">
+                    <th className="px-2 py-1.5 text-[11px] font-bold text-surface-300 uppercase tracking-wider text-right min-w-[48px] sm:min-w-[80px]" title="Sales Revenue and Gross Profit">
                       TOTAL
                     </th>
                   </tr>
@@ -2362,7 +2443,7 @@ Shift Status: ${closing.status === 'FINALIZED' ? 'FINALIZED & CONSOLIDATED' : 'D
                         </td>
 
                         {/* PREV — Yesterday's unsold (prev_stock) */}
-                        <td className="px-0.5 py-2 sm:py-2.5 text-center text-xs font-bold text-yellow-400 whitespace-nowrap">
+                        <td className="px-0.5 py-2 sm:py-2.5 text-center text-xs font-bold text-yellow-400 whitespace-nowrap hidden sm:table-cell">
                           {isLocked ? (
                             safeQty(item.prev_stock, false)
                           ) : (
@@ -2373,7 +2454,7 @@ Shift Status: ${closing.status === 'FINALIZED' ? 'FINALIZED & CONSOLIDATED' : 'D
                               onFocus={e => e.target.select()}
                               onClick={e => (e.target as HTMLInputElement).select()}
                               onChange={e => handleUpdateItem(item.product_id, 'prev_stock', e.target.value === '' ? 0 : parseInt(e.target.value) || 0)}
-                              className="w-16 sm:w-18 h-7.5 mx-auto px-1 py-0.5 text-center rounded-lg bg-surface-800 border border-yellow-500/50 text-yellow-300 text-xs font-bold tabular-nums [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none focus:border-yellow-400 focus:ring-1 focus:ring-yellow-500/50 focus:outline-none"
+                              className="w-9 sm:w-16 h-7 mx-auto px-0.5 sm:px-1 py-0.5 text-center rounded-lg bg-surface-800 border border-yellow-500/50 text-yellow-300 text-xs font-bold tabular-nums [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none focus:border-yellow-400 focus:ring-1 focus:ring-yellow-500/50 focus:outline-none"
                             />
                           )}
                         </td>
@@ -2390,13 +2471,13 @@ Shift Status: ${closing.status === 'FINALIZED' ? 'FINALIZED & CONSOLIDATED' : 'D
                               onFocus={e => e.target.select()}
                               onClick={e => (e.target as HTMLInputElement).select()}
                               onChange={e => handleUpdateItem(item.product_id, 'received_qty', e.target.value === '' ? 0 : parseInt(e.target.value) || 0)}
-                              className="w-16 sm:w-18 h-7.5 mx-auto px-1 py-0.5 text-center rounded-lg bg-surface-800 border border-primary-500/50 text-primary-300 text-xs font-bold tabular-nums [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none focus:border-primary-400 focus:ring-1 focus:ring-primary-500/50 focus:outline-none"
+                              className="w-9 sm:w-16 h-7 mx-auto px-0.5 sm:px-1 py-0.5 text-center rounded-lg bg-surface-800 border border-primary-500/50 text-primary-300 text-xs font-bold tabular-nums [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none focus:border-primary-400 focus:ring-1 focus:ring-primary-500/50 focus:outline-none"
                             />
                           )}
                         </td>
 
                         {/* PREP — Total Prepared = Prev + Ordered */}
-                        <td className="px-0.5 py-2 sm:py-2.5 text-center text-xs font-bold text-surface-100 whitespace-nowrap">
+                        <td className="px-0.5 py-2 sm:py-2.5 text-center text-xs font-bold text-surface-100 whitespace-nowrap hidden sm:table-cell">
                           {isLocked ? (
                             safeQty(item.prepared_qty, false)
                           ) : (
@@ -2407,7 +2488,7 @@ Shift Status: ${closing.status === 'FINALIZED' ? 'FINALIZED & CONSOLIDATED' : 'D
                               onFocus={e => e.target.select()}
                               onClick={e => (e.target as HTMLInputElement).select()}
                               onChange={e => handleUpdateItem(item.product_id, 'prepared_qty', e.target.value === '' ? 0 : parseInt(e.target.value) || 0)}
-                              className="w-16 sm:w-18 h-7.5 mx-auto px-1 py-0.5 text-center rounded-lg bg-surface-800 border border-surface-600 text-surface-100 text-xs font-bold tabular-nums [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none focus:border-surface-400 focus:ring-1 focus:ring-surface-400/50 focus:outline-none"
+                              className="w-9 sm:w-16 h-7 mx-auto px-0.5 sm:px-1 py-0.5 text-center rounded-lg bg-surface-800 border border-surface-600 text-surface-100 text-xs font-bold tabular-nums [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none focus:border-surface-400 focus:ring-1 focus:ring-surface-400/50 focus:outline-none"
                             />
                           )}
                         </td>
@@ -2424,7 +2505,7 @@ Shift Status: ${closing.status === 'FINALIZED' ? 'FINALIZED & CONSOLIDATED' : 'D
                               onFocus={e => e.target.select()}
                               onClick={e => (e.target as HTMLInputElement).select()}
                               onChange={e => handleUpdateItem(item.product_id, 'sold_qty', e.target.value === '' ? 0 : parseInt(e.target.value) || 0)}
-                              className="w-16 sm:w-18 h-7.5 mx-auto px-1 py-0.5 text-center rounded-lg bg-surface-800 border border-primary-500/50 text-primary-300 text-xs font-bold tabular-nums [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none focus:border-primary-400 focus:ring-1 focus:ring-primary-500/50 focus:outline-none"
+                              className="w-9 sm:w-16 h-7 mx-auto px-0.5 sm:px-1 py-0.5 text-center rounded-lg bg-surface-800 border border-primary-500/50 text-primary-300 text-xs font-bold tabular-nums [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none focus:border-primary-400 focus:ring-1 focus:ring-primary-500/50 focus:outline-none"
                             />
                           )}
                         </td>
@@ -2441,7 +2522,7 @@ Shift Status: ${closing.status === 'FINALIZED' ? 'FINALIZED & CONSOLIDATED' : 'D
                               onFocus={e => e.target.select()}
                               onClick={e => (e.target as HTMLInputElement).select()}
                               onChange={e => handleUpdateItem(item.product_id, 'unsold_qty', e.target.value === '' ? 0 : parseInt(e.target.value) || 0)}
-                              className="w-16 sm:w-18 h-7.5 mx-auto px-1 py-0.5 text-center rounded-lg bg-surface-800 border border-surface-600 text-surface-100 text-xs font-bold tabular-nums [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none focus:border-primary-500 focus:ring-1 focus:ring-primary-500/50 focus:outline-none"
+                              className="w-9 sm:w-16 h-7 mx-auto px-0.5 sm:px-1 py-0.5 text-center rounded-lg bg-surface-800 border border-surface-600 text-surface-100 text-xs font-bold tabular-nums [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none focus:border-primary-500 focus:ring-1 focus:ring-primary-500/50 focus:outline-none"
                             />
                           )}
                         </td>
@@ -2459,7 +2540,7 @@ Shift Status: ${closing.status === 'FINALIZED' ? 'FINALIZED & CONSOLIDATED' : 'D
                                 onFocus={e => e.target.select()}
                                 onClick={e => (e.target as HTMLInputElement).select()}
                                 onChange={e => handleUpdateItem(item.product_id, 'spoilage_qty', e.target.value === '' ? 0 : parseInt(e.target.value) || 0)}
-                                className="w-16 sm:w-18 h-7.5 mx-auto px-1 py-0.5 text-center rounded-lg bg-surface-800 border border-danger-500/50 text-danger-300 text-xs font-bold tabular-nums [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none focus:border-danger-400 focus:ring-1 focus:ring-danger-500/50 focus:outline-none"
+                                className="w-9 sm:w-16 h-7 mx-auto px-0.5 sm:px-1 py-0.5 text-center rounded-lg bg-surface-800 border border-danger-500/50 text-danger-300 text-xs font-bold tabular-nums [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none focus:border-danger-400 focus:ring-1 focus:ring-danger-500/50 focus:outline-none"
                               />
                             )
                           ) : (
@@ -2496,7 +2577,7 @@ Shift Status: ${closing.status === 'FINALIZED' ? 'FINALIZED & CONSOLIDATED' : 'D
 
         {/* Pinned Card Footer: Unified Single-Line Summary & Pagination */}
         {closing && closing.items.length > 0 && (
-          <div className="flex-shrink-0 px-2 sm:px-3 py-1.5 bg-surface-900 border-t border-surface-700/60 flex items-center justify-between text-[11px] sm:text-xs flex-nowrap gap-1">
+          <div className="flex-shrink-0 px-2 sm:px-3 py-1.5 bg-surface-900 border-t border-surface-700/60 flex items-center justify-between text-[11px] sm:text-xs flex-wrap gap-1.5">
             {/* Left: Counts & Stock totals */}
             <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0 whitespace-nowrap">
               <span className="text-surface-400">
@@ -2815,21 +2896,29 @@ Shift Status: ${closing.status === 'FINALIZED' ? 'FINALIZED & CONSOLIDATED' : 'D
       )}
 
       {/* ============================================================
-          Modal: Record Drawer Expense Modal
+          Anchored Popover: Record Drawer Expense
           ============================================================ */}
-      {isExpenseModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 animate-fade-in no-print">
-          <div className="bg-surface-900 border border-surface-700 rounded-2xl max-w-lg w-full max-h-[92vh] flex flex-col shadow-2xl overflow-hidden animate-scale-up">
-            {/* Modal Header */}
-            <div className="px-4 py-3 bg-surface-950 border-b border-surface-800 flex items-center justify-between shrink-0">
+      <AnchoredPopover
+        isOpen={isExpenseModalOpen}
+        anchorEl={expenseAnchorEl}
+        onClose={() => {
+          setIsExpenseModalOpen(false);
+          setEditingExpense(null);
+        }}
+        width={420}
+        className="p-0 overflow-hidden no-print"
+      >
+        <div className="max-h-[80vh] flex flex-col">
+            {/* Popover Header */}
+            <div className="px-4 py-2.5 bg-surface-950 border-b border-surface-800 flex items-center justify-between shrink-0">
               <div className="flex items-center gap-2">
-                <svg className="w-5 h-5 text-rose-400" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 9V7a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2m2 4h10a2 2 0 002-2v-6a2 2 0 00-2-2H9a2 2 0 00-2 2v6a2 2 0 002 2zm7-5a2 2 0 11-4 0 2 2 0 014 0z" /></svg>
+                <svg className="w-4 h-4 text-rose-400" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 9V7a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2m2 4h10a2 2 0 002-2v-6a2 2 0 00-2-2H9a2 2 0 00-2 2v6a2 2 0 002 2zm7-5a2 2 0 11-4 0 2 2 0 014 0z" /></svg>
                 <div>
-                  <h3 className="text-sm sm:text-base font-bold text-surface-100">
-                    {editingExpense ? 'Edit Recorded Expense' : '+ Record Drawer Expense (Paid Out)'}
+                  <h3 className="text-xs sm:text-sm font-bold text-surface-100">
+                    {editingExpense ? 'Edit Recorded Expense' : '+ Record Drawer Expense'}
                   </h3>
-                  <p className="text-[11px] text-surface-400">
-                    Automatically deducted from drawer float and expected cash for {formatDate(selectedDate)}
+                  <p className="text-[10px] text-surface-400">
+                    Deducted from expected cash for {formatDate(selectedDate)}
                   </p>
                 </div>
               </div>
@@ -2839,14 +2928,14 @@ Shift Status: ${closing.status === 'FINALIZED' ? 'FINALIZED & CONSOLIDATED' : 'D
                   setIsExpenseModalOpen(false);
                   setEditingExpense(null);
                 }}
-                className="w-8 h-8 rounded-full bg-surface-800 hover:bg-surface-700 text-surface-400 hover:text-surface-100 flex items-center justify-center text-sm transition-colors cursor-pointer shrink-0"
+                className="w-7 h-7 rounded-full bg-surface-800 hover:bg-surface-700 text-surface-400 hover:text-surface-100 flex items-center justify-center text-xs transition-colors cursor-pointer shrink-0"
               >
-                <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" /></svg>
+                <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" /></svg>
               </button>
             </div>
 
-            {/* Modal Body */}
-            <div className="flex-1 overflow-y-auto p-4 space-y-3.5">
+            {/* Popover Body */}
+            <div className="flex-1 overflow-y-auto p-3.5 space-y-3">
               {/* Quick Template Chips */}
               <div>
                 <span className="text-[10px] font-bold text-surface-400 uppercase tracking-wider block mb-1.5">
@@ -3056,18 +3145,17 @@ Shift Status: ${closing.status === 'FINALIZED' ? 'FINALIZED & CONSOLIDATED' : 'D
                 )}
               </button>
             </div>
-          </div>
         </div>
-      )}
+      </AnchoredPopover>
 
       {/* ============================================================
           Modal 2: Z-Reading & Closing Slip Print Preview
           ============================================================ */}
       {isPrintModalOpen && closing && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 animate-fade-in no-print">
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 animate-fade-in">
           <div className="bg-surface-900 border border-surface-700 rounded-2xl max-w-md w-full max-h-[92vh] flex flex-col shadow-2xl overflow-hidden animate-scale-up">
             {/* Header */}
-            <div className="px-4 py-3 bg-surface-950 border-b border-surface-800 flex items-center justify-between shrink-0">
+            <div className="px-4 py-3 bg-surface-950 border-b border-surface-800 flex items-center justify-between shrink-0 no-print">
               <div className="flex items-center gap-2">
                 <svg className="w-5 h-5 text-surface-400" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z" /></svg>
                 <div>
@@ -3090,7 +3178,7 @@ Shift Status: ${closing.status === 'FINALIZED' ? 'FINALIZED & CONSOLIDATED' : 'D
 
             {/* Paper Preview Card */}
             <div className="flex-1 overflow-y-auto p-4 bg-surface-950 flex justify-center">
-              <div className="bg-white text-black font-mono p-4 sm:p-5 rounded-lg shadow-lg w-full max-w-[320px] text-xs space-y-2 border border-surface-300">
+              <div id="thermal-receipt" className="bg-white text-black font-mono p-4 sm:p-5 rounded-lg shadow-lg w-full max-w-[320px] text-xs space-y-2 border border-surface-300">
                 {/* Store Header */}
                 <div className="text-center pb-2 border-b border-dashed border-black">
                   <p className="font-bold uppercase text-sm tracking-wide">

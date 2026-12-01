@@ -8,6 +8,7 @@
 import { useState } from 'react';
 import { useAuthStore } from '../../features/security/authStore';
 import { recordDrawerPayOut, recordDrawerPayIn } from '../../db/staffRepository';
+import { AnchoredPopover } from '../common/AnchoredPopover';
 import { saveLocalExpense } from '../../db/expenseRepository';
 import { getTodayStr } from '../../utils/date';
 import { formatCurrency } from '../../utils/currency';
@@ -106,8 +107,12 @@ export function DrawerPayOutModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-xs animate-fade-in select-none">
-      <div className="bg-surface-900 border border-surface-750 rounded-3xl p-5 max-w-sm w-full shadow-2xl space-y-4">
+    <AnchoredPopover
+      isOpen={isOpen}
+      onClose={onClose}
+      width={360}
+      className="space-y-3 select-none"
+    >
         
         {/* Header with Mode Switcher */}
         <div className="flex items-center justify-between pb-2 border-b border-surface-800">
@@ -294,7 +299,6 @@ export function DrawerPayOutModal({
             </button>
           </div>
         </form>
-      </div>
-    </div>
+    </AnchoredPopover>
   );
 }

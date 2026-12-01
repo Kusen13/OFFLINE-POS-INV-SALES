@@ -1,5 +1,5 @@
 import { useState, useMemo } from 'react';
-import { createPortal } from 'react-dom';
+import { AnchoredPopover } from '../../components/common/AnchoredPopover';
 import { formatCurrency } from '../../utils/currency';
 import { SYSTEM_START_DATE } from '../../utils/date';
 import { batchStockIn } from '../../db/productRepository';
@@ -100,9 +100,13 @@ export function BatchStockInModal({ items, onClose, onSuccess }: BatchStockInMod
     }
   };
 
-  return createPortal(
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/70 backdrop-blur-sm">
-      <div className="bg-surface-800 rounded-2xl p-4 sm:p-6 max-w-2xl w-full border border-surface-800/80 shadow-2xl animate-fade-in flex flex-col max-h-[92dvh]">
+  return (
+    <AnchoredPopover
+      isOpen={true}
+      onClose={onClose}
+      width={640}
+      className="bg-surface-800 p-4 sm:p-5 flex flex-col max-h-[84dvh]"
+    >
         {/* Header */}
         <div className="flex items-center justify-between pb-3 border-b border-surface-800/60 flex-shrink-0">
           <div>
@@ -175,9 +179,58 @@ export function BatchStockInModal({ items, onClose, onSuccess }: BatchStockInMod
             </div>
           </div>
 
-          {/* Product Items Table */}
+          {/* Product Items Table / Mobile Cards */}
           <div className="flex-1 min-h-0 bg-surface-900/60 rounded-xl border border-surface-800/50 overflow-hidden flex flex-col mb-3">
-            <div className="flex-1 min-h-0 overflow-y-auto">
+            {/* Mobile Card List (< sm) */}
+            <div className="sm:hidden flex-1 min-h-0 overflow-y-auto p-2 space-y-2">
+              {rows.map(row => {
+                const lineTotal = row.qty * row.unitCost;
+                return (
+                  <div key={`mob-${row.productId}`} className="rounded-lg border border-surface-800 bg-surface-900/80 p-2.5 space-y-2">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="text-xs font-bold text-surface-100 truncate">{row.productName}</p>
+                        <p className="text-[10px] text-surface-500">{row.sku} • Cur: {row.currentStock}</p>
+                      </div>
+                      <span className="text-xs font-bold text-emerald-400 shrink-0">{formatCurrency(lineTotal)}</span>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <label className="block text-[10px] text-surface-400 mb-0.5">Qty Received</label>
+                        <input
+                          type="number"
+                          min="0"
+                          step="any"
+                          value={row.qty === 0 ? '' : row.qty}
+                          placeholder="0"
+                          onFocus={e => e.target.select()}
+                          onClick={e => (e.target as HTMLInputElement).select()}
+                          onChange={e => updateRow(row.productId, 'qty', parseFloat(e.target.value) || 0)}
+                          className="w-full px-2 py-1.5 text-center rounded-lg bg-surface-800 border border-surface-600/60 text-surface-100 text-xs font-bold tabular-nums focus:border-primary-500 focus:outline-none"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] text-surface-400 mb-0.5">Unit Cost (₱)</label>
+                        <input
+                          type="number"
+                          min="0"
+                          step="0.01"
+                          value={row.unitCost === 0 ? '' : row.unitCost}
+                          placeholder="0.00"
+                          onFocus={e => e.target.select()}
+                          onClick={e => (e.target as HTMLInputElement).select()}
+                          onChange={e => updateRow(row.productId, 'unitCost', parseFloat(e.target.value) || 0)}
+                          className="w-full px-2 py-1.5 text-right rounded-lg bg-surface-800 border border-surface-600/60 text-surface-100 text-xs font-bold tabular-nums focus:border-primary-500 focus:outline-none"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Desktop Table (>= sm) */}
+            <div className="hidden sm:block flex-1 min-h-0 overflow-y-auto overflow-x-auto">
               <table className="w-full text-left">
                 <thead className="sticky top-0 bg-surface-900 border-b border-surface-800/60 z-10">
                   <tr>
@@ -241,7 +294,7 @@ export function BatchStockInModal({ items, onClose, onSuccess }: BatchStockInMod
 
           {/* Bottom Summary & Notes */}
           <div className="flex-shrink-0 space-y-3">
-            <div className="p-3 rounded-xl bg-surface-900/80 border border-surface-800/60 flex items-center justify-between text-xs sm:text-sm">
+            <div className="p-3 rounded-xl bg-surface-900/80 border border-surface-800/60 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1.5 text-xs sm:text-sm">
               <div className="flex items-center gap-3">
                 <span className="text-surface-400">Total Items:</span>
                 <span className="font-bold text-surface-100">{summary.totalPcs} pcs ({summary.activeCount} products)</span>
@@ -270,8 +323,6 @@ export function BatchStockInModal({ items, onClose, onSuccess }: BatchStockInMod
             </div>
           </div>
         </form>
-      </div>
-    </div>,
-    document.body
+    </AnchoredPopover>
   );
 }

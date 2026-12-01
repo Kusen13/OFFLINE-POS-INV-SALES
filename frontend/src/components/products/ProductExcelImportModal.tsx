@@ -16,6 +16,7 @@ import { addPendingMutation } from '../../db/mutationRepository';
 import type { Category, ProductFormData, BusinessType, Product } from '../../types/product';
 import { BUSINESS_DEPARTMENTS } from '../../types/product';
 import { CategoryIcon } from '../common/CategoryIcon';
+import { showToast } from '../../utils/uiFeedback';
 
 const COL_ALIASES: Record<string, string> = {
   category: 'category', kategorya: 'category', 'category name': 'category',
@@ -217,7 +218,7 @@ export function ProductExcelImportModal({
         const wb = XLSX.read(data,{type:'array'});
         const ws = wb.Sheets[wb.SheetNames[0]];
         const raw: Record<string,unknown>[] = XLSX.utils.sheet_to_json(ws,{defval:'',raw:false});
-        if (raw.length===0){alert('No data found in file.');return;}
+        if (raw.length===0){showToast('No data found in file.', 'warning');return;}
         const parsed = raw.map((r,i)=>parseRow(r as Record<string,string>,i+2));
 
         const usedSkus = new Set<string>(allExistingProducts.map(p => (p.sku || '').trim().toUpperCase()));
@@ -251,7 +252,7 @@ export function ProductExcelImportModal({
         }
         setRows(parsed);
         setStep('preview');
-      } catch(err){alert('Failed to parse file: '+String(err));}
+      } catch(err){showToast('Failed to parse file: '+String(err), 'error');}
     };
     reader.readAsArrayBuffer(file);
   }

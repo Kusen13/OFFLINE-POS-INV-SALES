@@ -12,7 +12,7 @@
  */
 
 import { useState, useEffect } from 'react';
-import { createPortal } from 'react-dom';
+import { AnchoredPopover } from '../common/AnchoredPopover';
 import type { BusinessDepartment, BusinessType } from '../../types/product';
 import { getDepartmentTheme, saveCustomBusinessDepartment, deleteCustomBusinessDepartment } from '../../utils/businessStorage';
 import { createCategory, createProduct } from '../../api/endpoints';
@@ -20,6 +20,7 @@ import { saveLocalCategory, saveLocalProduct } from '../../db/productRepository'
 import { addPendingMutation } from '../../db/mutationRepository';
 import { useSyncStore } from '../../features/sync/syncStore';
 import { CategoryIcon } from '../common/CategoryIcon';
+import { showToast, confirmAction } from '../../utils/uiFeedback';
 
 const DEPARTMENT_ICONS = ['bbq', 'rice', 'groceries', 'vegetables', 'cafe', 'bakery', 'meat', 'water', 'canned', 'fish', 'supplies'];
 
@@ -416,20 +417,31 @@ export function BusinessDepartmentModal({
     }
   }
 
-  function handleDelete(id: string) {
+  async function handleDelete(id: string) {
     if (baseDeptIds.includes(id)) {
-      alert('Default built-in business departments cannot be deleted.');
+      showToast('Default built-in business departments cannot be deleted.', 'warning');
       return;
     }
-    if (confirm('Are you sure you want to delete this Business Department?')) {
+    const ok = await confirmAction({
+      title: 'Delete Business Department?',
+      message: 'Are you sure you want to delete this Business Department?',
+      confirmLabel: 'Delete',
+      variant: 'danger',
+    });
+    if (ok) {
       const updated = deleteCustomBusinessDepartment(id);
       onUpdated(updated);
     }
   }
 
-  return createPortal(
-    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/80 p-3 sm:p-4 backdrop-blur-xs animate-fade-in">
-      <div className="w-full max-w-2xl bg-surface-850 rounded-2xl border border-surface-800/70 shadow-2xl flex flex-col max-h-[92vh] overflow-hidden">
+  return (
+    <AnchoredPopover
+      isOpen={true}
+      onClose={onClose}
+      width={820}
+      className="p-0 overflow-hidden bg-surface-850"
+    >
+      <div className="flex flex-col max-h-[88vh] overflow-hidden">
         
         {/* Header */}
         <div className="px-4 py-3 border-b border-surface-800/60 flex items-center justify-between shrink-0 bg-surface-900">
@@ -559,131 +571,134 @@ export function BusinessDepartmentModal({
             </div>
 
             {/* Step Body */}
-            <div className="flex-1 overflow-y-auto p-4 space-y-4">
+            <div className="flex-1 overflow-y-auto p-3.5 space-y-3">
               
-              {/* ── STEP 1: BUSINESS PROFILE ── */}
+              {/* ── STEP 1: BUSINESS PROFILE (2-Col Zero-Scroll) ── */}
               {step === 1 && (
-                <div className="space-y-4 animate-fade-in">
-                  <div>
-                    <span className="block text-[11px] font-bold text-surface-400 uppercase tracking-wider mb-1.5">
-                      1-Click Industry Templates (Select to prefill):
-                    </span>
-                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
-                      {Object.entries(INDUSTRY_TEMPLATES).map(([key, t]) => (
-                        <button
-                          key={key}
-                          type="button"
-                          onClick={() => applyTemplate(key)}
-                          className="flex items-center gap-2 p-2 rounded-xl bg-surface-800 hover:bg-surface-750 border border-surface-800/60 text-left transition-all cursor-pointer group"
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5 items-start animate-fade-in">
+                  {/* Left: Templates + Name/Unit */}
+                  <div className="space-y-3">
+                    <div>
+                      <span className="block text-[10px] font-bold text-surface-400 uppercase tracking-wider mb-1.5">
+                        1-Click Industry Templates:
+                      </span>
+                      <div className="grid grid-cols-2 gap-1.5">
+                        {Object.entries(INDUSTRY_TEMPLATES).map(([key, t]) => (
+                          <button
+                            key={key}
+                            type="button"
+                            onClick={() => applyTemplate(key)}
+                            className="flex items-center gap-2 p-1.5 rounded-xl bg-surface-800 hover:bg-surface-750 border border-surface-800/60 text-left transition-all cursor-pointer group"
+                          >
+                            <CategoryIcon name={t.icon} className="w-4 h-4 shrink-0 text-primary-400 group-hover:scale-110 transition-transform" />
+                            <div className="min-w-0">
+                              <span className="block text-[11px] font-bold text-surface-200 truncate">{t.name}</span>
+                              <span className="block text-[9px] text-surface-500">{t.categories.length} categories</span>
+                            </div>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-2">
+                      <div className="col-span-2">
+                        <label className="block text-[11px] font-bold text-surface-300 mb-1">
+                          Department Name *
+                        </label>
+                        <input
+                          type="text"
+                          value={label}
+                          onChange={e => setLabel(e.target.value)}
+                          placeholder="e.g. Kapehan, Bakery"
+                          className="w-full px-2.5 py-1.5 rounded-xl bg-surface-900 border border-surface-800/80 text-surface-100 text-xs font-semibold focus:outline-none focus:border-primary-500"
+                          required
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-[11px] font-bold text-surface-300 mb-1">
+                          Default Unit
+                        </label>
+                        <select
+                          value={defaultUnit}
+                          onChange={e => setDefaultUnit(e.target.value)}
+                          className="w-full px-2 py-1.5 rounded-xl bg-surface-900 border border-surface-800/80 text-surface-100 text-xs font-semibold focus:outline-none focus:border-primary-500"
                         >
-                          <span className="text-xl group-hover:scale-110 transition-transform">{t.icon}</span>
-                          <div className="min-w-0">
-                            <span className="block text-xs font-bold text-surface-200 truncate">{t.name}</span>
-                            <span className="block text-[10px] text-surface-500">{t.categories.length} categories</span>
-                          </div>
-                        </button>
-                      ))}
+                          <option value="pcs">pcs</option>
+                          <option value="cup">cup</option>
+                          <option value="kg">kg</option>
+                          <option value="serving">serving</option>
+                          <option value="container">container</option>
+                          <option value="service">service</option>
+                        </select>
+                      </div>
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                    <div className="sm:col-span-2">
-                      <label className="block text-xs font-bold text-surface-300 mb-1">
-                        Business Department Name *
+                  {/* Right: Icon + Color + Scale Mode */}
+                  <div className="space-y-3">
+                    <div>
+                      <label className="block text-[11px] font-bold text-surface-300 mb-1">
+                        Department Icon
                       </label>
+                      <div className="flex items-center gap-1.5 flex-wrap p-2 rounded-xl bg-surface-900 border border-surface-800/60">
+                        {DEPARTMENT_ICONS.map(e => (
+                          <button
+                            key={e}
+                            type="button"
+                            onClick={() => setIcon(e)}
+                            className={`w-8 h-8 rounded-lg flex items-center justify-center transition-all cursor-pointer ${
+                              icon === e
+                                ? 'bg-primary-600 text-white scale-105 shadow-xs'
+                                : 'bg-surface-800 hover:bg-surface-700 text-surface-400 hover:text-surface-100'
+                            }`}
+                          >
+                            <CategoryIcon name={e} className="w-4 h-4" />
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-bold text-surface-300 mb-1">
+                        Theme Accent Color
+                      </label>
+                      <div className="grid grid-cols-3 gap-1.5">
+                        {COLOR_OPTIONS.map(c => (
+                          <button
+                            key={c.id}
+                            type="button"
+                            onClick={() => setColorTheme(c.id)}
+                            className={`flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-xl border text-[11px] font-semibold transition-all cursor-pointer ${
+                              colorTheme === c.id
+                                ? 'border-white text-white shadow-xs'
+                                : 'border-surface-800/80 bg-surface-900 text-surface-400 hover:border-surface-600'
+                            }`}
+                          >
+                            <span className={`w-3 h-3 rounded-full ${c.bg}`} />
+                            <span className="truncate">{c.label.split(' ')[0]}</span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <label className="flex items-center gap-2 p-2 rounded-xl bg-surface-900 border border-surface-800/60 cursor-pointer">
                       <input
-                        type="text"
-                        value={label}
-                        onChange={e => setLabel(e.target.value)}
-                        placeholder="e.g. Kapehan, Bakery, Laundry, Carwash"
-                        className="w-full px-3 py-2 rounded-xl bg-surface-900 border border-surface-800/80 text-surface-100 text-xs font-semibold focus:outline-none focus:border-primary-500"
-                        required
+                        type="checkbox"
+                        checked={sellByWeight}
+                        onChange={e => setSellByWeight(e.target.checked)}
+                        className="w-4 h-4 rounded text-primary-600 focus:ring-0"
                       />
-                    </div>
-
-                    <div>
-                      <label className="block text-xs font-bold text-surface-300 mb-1">
-                        Default Unit
-                      </label>
-                      <select
-                        value={defaultUnit}
-                        onChange={e => setDefaultUnit(e.target.value)}
-                        className="w-full px-3 py-2 rounded-xl bg-surface-900 border border-surface-800/80 text-surface-100 text-xs font-semibold focus:outline-none focus:border-primary-500"
-                      >
-                        <option value="pcs">pcs (pieces)</option>
-                        <option value="cup">cup (inumin)</option>
-                        <option value="kg">kg (kilo)</option>
-                        <option value="serving">serving (plato)</option>
-                        <option value="container">container (galon)</option>
-                        <option value="service">service (serbisyo)</option>
-                      </select>
-                    </div>
-                  </div>
-
-                  {/* Icon Selector */}
-                  <div>
-                    <label className="block text-xs font-bold text-surface-300 mb-1">
-                      Department Icon
+                      <div>
+                        <span className="block text-[11px] font-bold text-surface-200">
+                          Sold by Weight (Scale Mode)
+                        </span>
+                        <span className="block text-[10px] text-surface-500">
+                          Opens decimal weight keypad during POS checkout
+                        </span>
+                      </div>
                     </label>
-                    <div className="flex items-center gap-1.5 flex-wrap p-2 rounded-xl bg-surface-900 border border-surface-800/60 max-h-28 overflow-y-auto">
-                      {DEPARTMENT_ICONS.map(e => (
-                        <button
-                          key={e}
-                          type="button"
-                          onClick={() => setIcon(e)}
-                          className={`w-9 h-9 rounded-lg flex items-center justify-center transition-all cursor-pointer ${
-                            icon === e
-                              ? 'bg-primary-600 text-white scale-110 shadow-xs'
-                              : 'bg-surface-800 hover:bg-surface-700 text-surface-400 hover:text-surface-100'
-                          }`}
-                        >
-                          <CategoryIcon name={e} className="w-5 h-5" />
-                        </button>
-                      ))}
-                    </div>
                   </div>
-
-                  {/* Color Theme Selector */}
-                  <div>
-                    <label className="block text-xs font-bold text-surface-300 mb-1">
-                      Theme Accent Color
-                    </label>
-                    <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
-                      {COLOR_OPTIONS.map(c => (
-                        <button
-                          key={c.id}
-                          type="button"
-                          onClick={() => setColorTheme(c.id)}
-                          className={`flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-xl border text-xs font-semibold transition-all cursor-pointer ${
-                            colorTheme === c.id
-                              ? 'border-white text-white shadow-xs'
-                              : 'border-surface-800/80 bg-surface-900 text-surface-400 hover:border-surface-600'
-                          }`}
-                        >
-                          <span className={`w-3.5 h-3.5 rounded-full ${c.bg}`} />
-                          <span className="truncate">{c.label.split(' ')[0]}</span>
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  {/* Sell by Weight Toggle */}
-                  <label className="flex items-center gap-2 p-2.5 rounded-xl bg-surface-900 border border-surface-800/60 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={sellByWeight}
-                      onChange={e => setSellByWeight(e.target.checked)}
-                      className="w-4 h-4 rounded text-primary-600 focus:ring-0"
-                    />
-                    <div>
-                      <span className="block text-xs font-bold text-surface-200">
-                        Sold by Weight (Scale Mode)
-                      </span>
-                      <span className="block text-[11px] text-surface-500">
-                        Decimal weight/scale modal opens automatically during POS checkout
-                      </span>
-                    </div>
-                  </label>
                 </div>
               )}
 
@@ -1161,7 +1176,6 @@ export function BusinessDepartmentModal({
           </div>
         )}
       </div>
-    </div>,
-    document.body
+    </AnchoredPopover>
   );
 }

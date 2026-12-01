@@ -13,6 +13,8 @@ import type { StaffMember, StaffRole } from '../../types/staff';
 import { createFullSystemBackup, restoreFullSystemBackup } from '../../utils/backupRestore';
 import { compressImageFile, isValidImageUrl } from '../../utils/imageCompressor';
 import { notifyStoreProfileUpdated } from '../../hooks/useStoreProfile';
+import { showToast, confirmAction } from '../../utils/uiFeedback';
+import { AnchoredPopover } from '../../components/common/AnchoredPopover';
 
 type SettingsTab = 'branding' | 'receipt' | 'security' | 'backup';
 
@@ -154,14 +156,20 @@ export function SettingsPage() {
       setTimeout(() => setLogoNotice(null), 3500);
     } catch (err) {
       console.error('Failed to process logo:', err);
-      alert('Unable to process the image file. Please try a different image format (PNG, JPG, WebP).');
+      showToast('Unable to process the image file. Please try a different image format (PNG, JPG, WebP).', 'error');
     } finally {
       setLogoLoading(false);
     }
   };
 
   const handleRemoveLogo = async () => {
-    if (!confirm('Are you sure you want to remove the current store logo?')) return;
+    const ok = await confirmAction({
+      title: 'Remove Store Logo?',
+      message: 'Are you sure you want to remove the current store logo?',
+      confirmLabel: 'Remove',
+      variant: 'danger',
+    });
+    if (!ok) return;
     await handleSaveSetting('store_logo', '');
     setLogoNotice('Store logo removed.');
     setTimeout(() => setLogoNotice(null), 2500);
@@ -265,8 +273,8 @@ export function SettingsPage() {
     setRestoreLoading(true);
     try {
       const res = await restoreFullSystemBackup(pendingRestoreFile);
-      alert(`${res.message}\n\nThe system will now automatically reload.`);
-      window.location.reload();
+      showToast(`${res.message} — Reloading system...`, 'success');
+      setTimeout(() => window.location.reload(), 900);
     } catch (err) {
       setRestorePinError(err instanceof Error ? err.message : 'Failed to restore system backup.');
     } finally {
@@ -294,7 +302,7 @@ export function SettingsPage() {
     const trimmed = newCashierName.trim();
     if (!trimmed) return;
     if (staffList.some(s => s.name.toLowerCase() === trimmed.toLowerCase())) {
-      alert('This staff name already exists in the active roster.');
+      showToast('This staff name already exists in the active roster.', 'warning');
       return;
     }
     const pin = newCashierPin.trim() || '1111';
@@ -357,9 +365,9 @@ export function SettingsPage() {
   }
 
   return (
-    <div className="w-full flex-1 min-h-0 flex flex-col space-y-3 sm:space-y-4 animate-fade-in pb-16 lg:pb-4 max-w-6xl mx-auto">
-      {/* Page Title & Breadcrumb */}
-      <div className="flex items-center justify-between pb-1 shrink-0">
+    <div className="w-full flex-1 min-h-0 flex flex-col space-y-2.5 sm:space-y-4 animate-fade-in pb-2 lg:pb-4 max-w-6xl mx-auto">
+      {/* Page Title & Breadcrumb (Hidden on mobile because AppShell header already shows Store Settings & Security) */}
+      <div className="hidden lg:flex items-center justify-between pb-1 shrink-0">
         <div>
           <h1 className="text-xl sm:text-2xl font-black text-surface-50 tracking-tight flex items-center gap-2">
             <svg className="w-4 h-4 text-primary-400" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" /><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" /></svg> <span>System Settings</span>
@@ -370,8 +378,8 @@ export function SettingsPage() {
         </div>
       </div>
 
-      {/* Enterprise Segmented Tabs (Fixed height, no shrink) */}
-      <div className="flex items-center gap-1 p-1 bg-surface-900/80 border border-surface-800/50 rounded-xl overflow-x-auto no-scrollbar shadow-xs shrink-0">
+      {/* Enterprise Segmented Tabs (2x2 on small mobile, 1x4 on sm+) */}
+      <div className="grid grid-cols-2 sm:flex sm:items-center gap-1 p-1 bg-surface-900/80 border border-surface-800/50 rounded-xl shadow-xs shrink-0">
         {[
           {
             id: 'branding',
@@ -420,7 +428,7 @@ export function SettingsPage() {
               key={tab.id}
               type="button"
               onClick={() => setActiveTab(tab.id as SettingsTab)}
-              className={`flex-1 min-w-[140px] sm:min-w-0 h-10 px-3.5 rounded-xl text-xs font-semibold transition-all flex items-center justify-center gap-2 cursor-pointer shrink-0 ${
+              className={`sm:flex-1 min-w-0 h-9 sm:h-10 px-2 sm:px-3.5 rounded-xl text-[11px] sm:text-xs font-semibold transition-all flex items-center justify-center gap-1.5 sm:gap-2 cursor-pointer ${
                 isActive
                   ? 'bg-primary-600 text-white shadow-xs'
                   : 'text-surface-400 hover:text-surface-100 hover:bg-surface-800/60'
@@ -439,17 +447,17 @@ export function SettingsPage() {
       {activeTab === 'branding' && (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 items-start animate-fade-in">
           {/* Logo Uploader Card (Left) */}
-          <section className="bg-surface-900/80 border border-surface-800/40 rounded-2xl p-4 sm:p-5 shadow-xs space-y-4">
-            <div className="border-b border-surface-800 pb-3">
-              <h3 className="text-sm font-bold text-surface-100 flex items-center gap-2">
+          <section className="bg-surface-900/80 border border-surface-800/40 rounded-2xl p-3 sm:p-5 shadow-xs space-y-2.5 sm:space-y-4">
+            <div className="border-b border-surface-800 pb-2 sm:pb-3">
+              <h3 className="text-xs sm:text-sm font-bold text-surface-100 flex items-center gap-2">
                 <span>Store Logo & Brand Avatar</span>
               </h3>
-              <p className="text-[11px] text-surface-400 mt-0.5">
+              <p className="hidden sm:block text-[11px] text-surface-400 mt-0.5">
                 Displayed on sidebar navigation, mobile drawer, and printed receipts
               </p>
             </div>
 
-            {/* Logo Preview & Drop Area */}
+            {/* Compact Logo Preview & Drop Area */}
             <div
               onDragOver={e => { e.preventDefault(); setIsDraggingLogo(true); }}
               onDragLeave={() => setIsDraggingLogo(false)}
@@ -461,20 +469,20 @@ export function SettingsPage() {
                   processLogoFile(file);
                 }
               }}
-              className={`relative flex flex-col items-center justify-center p-6 rounded-2xl border-2 border-dashed transition-all ${
+              className={`relative flex flex-row sm:flex-col items-center gap-3 p-2.5 sm:p-5 rounded-xl sm:rounded-2xl border border-dashed sm:border-2 transition-all ${
                 isDraggingLogo
                   ? 'border-primary-500 bg-primary-500/10'
                   : 'border-surface-800/80 bg-surface-950/60 hover:border-surface-600'
               }`}
             >
               {logoLoading ? (
-                <div className="py-8 flex flex-col items-center gap-2 text-surface-400">
-                  <div className="w-8 h-8 border-3 border-primary-500/30 border-t-primary-500 rounded-full animate-spin" />
-                  <span className="text-xs">Processing logo image...</span>
+                <div className="py-3 sm:py-8 flex items-center sm:flex-col gap-2 text-surface-400">
+                  <div className="w-6 h-6 sm:w-8 sm:h-8 border-2 border-primary-500/30 border-t-primary-500 rounded-full animate-spin" />
+                  <span className="text-xs">Processing logo...</span>
                 </div>
               ) : settings.store_logo && isValidImageUrl(settings.store_logo) ? (
-                <div className="flex flex-col items-center gap-3">
-                  <div className="w-24 h-24 rounded-2xl overflow-hidden border-2 border-primary-500/40 shadow-lg bg-surface-900 flex items-center justify-center">
+                <div className="flex sm:flex-col items-center gap-2.5 sm:gap-3 shrink-0">
+                  <div className="w-14 h-14 sm:w-24 sm:h-24 rounded-xl sm:rounded-2xl overflow-hidden border border-primary-500/40 shadow-md bg-surface-900 flex items-center justify-center shrink-0">
                     <img
                       src={settings.store_logo}
                       alt="Store Logo"
@@ -482,54 +490,61 @@ export function SettingsPage() {
                       className="w-full h-full object-cover"
                     />
                   </div>
-                  <span className="text-[11px] font-bold text-emerald-400">Active Store Logo</span>
+                  <span className="hidden sm:inline text-[11px] font-bold text-emerald-400">Active Store Logo</span>
                 </div>
               ) : (
-                <div className="flex flex-col items-center gap-2 text-surface-400 text-center select-none py-4">
-                  <div className="w-16 h-16 rounded-2xl bg-surface-800/80 border border-surface-800/60 flex items-center justify-center text-surface-500">
-                    <svg className="w-8 h-8" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <div className="flex sm:flex-col items-center gap-2 text-surface-400 sm:text-center select-none sm:py-3">
+                  <div className="w-12 h-12 sm:w-16 sm:h-16 rounded-xl sm:rounded-2xl bg-surface-800/80 border border-surface-800/60 flex items-center justify-center text-surface-500 shrink-0">
+                    <svg className="w-6 h-6 sm:w-8 sm:h-8" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4" />
                     </svg>
                   </div>
-                  <p className="text-xs font-semibold text-surface-200">No Logo Configured</p>
-                  <p className="text-[10px] text-surface-500 max-w-[200px]">
-                    Click to select file or paste directly using <strong>Ctrl + V</strong>
-                  </p>
+                  <div>
+                    <p className="text-xs font-semibold text-surface-200">No Logo</p>
+                    <p className="hidden sm:block text-[10px] text-surface-500 max-w-[200px]">
+                      Click to select file or paste using <strong>Ctrl + V</strong>
+                    </p>
+                  </div>
                 </div>
               )}
 
-              {logoNotice && (
-                <p className="text-xs font-bold text-emerald-400 mt-2 text-center animate-fade-in">
-                  {logoNotice}
-                </p>
-              )}
-            </div>
+              {/* Actions inline on mobile, stacked below on sm+ */}
+              <div className="flex-1 sm:w-full flex flex-col gap-1.5 min-w-0">
+                {settings.store_logo && isValidImageUrl(settings.store_logo) && (
+                  <span className="sm:hidden text-[11px] font-bold text-emerald-400">Active Store Logo</span>
+                )}
+                <div className="flex items-center gap-1.5 sm:gap-2">
+                  <button
+                    type="button"
+                    onClick={() => logoInputRef.current?.click()}
+                    disabled={logoLoading}
+                    className="flex-1 h-8 sm:h-9 px-2.5 sm:px-3 rounded-lg sm:rounded-xl bg-primary-600 hover:bg-primary-500 text-white text-xs font-bold transition-all shadow-sm cursor-pointer flex items-center justify-center gap-1.5 active:scale-95 whitespace-nowrap"
+                  >
+                    <svg className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
+                    </svg>
+                    <span>{settings.store_logo ? 'Change Logo' : 'Upload Logo'}</span>
+                  </button>
+                  {settings.store_logo && (
+                    <button
+                      type="button"
+                      onClick={handleRemoveLogo}
+                      className="h-8 w-8 sm:h-9 sm:w-9 rounded-lg sm:rounded-xl bg-surface-800 hover:bg-rose-500/20 text-surface-400 hover:text-rose-300 border border-surface-800/80 text-xs font-bold transition-colors cursor-pointer flex items-center justify-center shrink-0"
+                      title="Remove Logo"
+                    >
+                      <svg className="w-3.5 h-3.5 sm:w-4 sm:h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                      </svg>
+                    </button>
+                  )}
+                </div>
+                {logoNotice && (
+                  <p className="text-[11px] font-bold text-emerald-400 animate-fade-in">
+                    {logoNotice}
+                  </p>
+                )}
+              </div>
 
-            {/* Actions */}
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => logoInputRef.current?.click()}
-                disabled={logoLoading}
-                className="flex-1 py-2.5 px-3 rounded-xl bg-primary-600 hover:bg-primary-500 text-white text-xs font-bold transition-all shadow-sm cursor-pointer flex items-center justify-center gap-1.5 active:scale-95"
-              >
-                <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
-                </svg>
-                <span>{settings.store_logo ? 'Change Logo' : 'Upload Store Logo'}</span>
-              </button>
-              {settings.store_logo && (
-                <button
-                  type="button"
-                  onClick={handleRemoveLogo}
-                  className="py-2.5 px-3 rounded-xl bg-surface-800 hover:bg-rose-500/20 text-surface-400 hover:text-rose-300 border border-surface-800/80 text-xs font-bold transition-colors cursor-pointer"
-                  title="Remove Logo"
-                >
-                  <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
-                  </svg>
-                </button>
-              )}
               <input
                 ref={logoInputRef}
                 type="file"
@@ -542,18 +557,18 @@ export function SettingsPage() {
               />
             </div>
 
-            <p className="text-[10px] text-surface-500 leading-tight">
+            <p className="hidden sm:block text-[10px] text-surface-500 leading-tight">
               Tip: Supports <strong>Ctrl + V</strong> paste from screenshots or web. Automatically compressed into lightweight offline storage.
             </p>
           </section>
 
           {/* Business Information Form (Right, 2 Columns) */}
           <section className="lg:col-span-2 bg-surface-900/80 border border-surface-800/40 rounded-2xl divide-y divide-surface-800/40 shadow-xs">
-            <div className="p-4 sm:p-5 bg-surface-850/30 rounded-t-2xl">
-              <h3 className="text-sm font-bold text-surface-100 flex items-center gap-2">
+            <div className="p-3 sm:p-5 bg-surface-850/30 rounded-t-2xl">
+              <h3 className="text-xs sm:text-sm font-bold text-surface-100 flex items-center gap-2">
                 <span>Business Profile & Identity</span>
               </h3>
-              <p className="text-[11px] text-surface-400 mt-0.5">
+              <p className="hidden sm:block text-[11px] text-surface-400 mt-0.5">
                 Primary business details displayed across the system and printed on customer receipts
               </p>
             </div>
@@ -1543,10 +1558,20 @@ export function SettingsPage() {
         </div>
       )}
 
-      {/* Restore Confirmation Modal with Manager PIN */}
-      {showRestoreModal && pendingRestoreFile && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 animate-fade-in">
-          <div className="bg-surface-900 border border-surface-800/70 rounded-3xl max-w-md w-full p-5 sm:p-6 shadow-2xl space-y-4 animate-scale-up">
+      {/* Restore Confirmation Anchored Popover with Manager PIN */}
+      <AnchoredPopover
+        isOpen={Boolean(showRestoreModal && pendingRestoreFile)}
+        onClose={() => {
+          setShowRestoreModal(false);
+          setPendingRestoreFile(null);
+          setRestorePinInput('');
+          setRestorePinError('');
+        }}
+        width={380}
+        className="space-y-3"
+      >
+        {pendingRestoreFile && (
+          <>
             <div className="flex items-center gap-2.5 text-amber-400">
               <div className="w-9 h-9 rounded-xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-center shrink-0">
                 <svg className="w-5 h-5 text-amber-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -1614,9 +1639,9 @@ export function SettingsPage() {
                 )}
               </button>
             </div>
-          </div>
-        </div>
-      )}
+          </>
+        )}
+      </AnchoredPopover>
     </div>
   );
 }

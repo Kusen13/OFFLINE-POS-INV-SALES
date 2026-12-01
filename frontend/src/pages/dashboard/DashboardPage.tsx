@@ -144,12 +144,16 @@ export function DashboardPage() {
   const computedData = useMemo(() => {
     const todayStr = new Date().toISOString().slice(0, 10);
     const now = new Date();
+    const yesterdayDate = new Date(now);
+    yesterdayDate.setDate(now.getDate() - 1);
+    const yesterdayStr = yesterdayDate.toISOString().slice(0, 10);
     const startOfWeek = new Date(now);
     startOfWeek.setDate(now.getDate() - now.getDay());
     const weekStartStr = startOfWeek.toISOString().slice(0, 10);
     const monthStartStr = todayStr.slice(0, 7);
 
     let todaySalesRev = 0;
+    let yesterdaySalesRev = 0;
     let todayOrdersCount = 0;
     let todayCost = 0;
     let weekSalesRev = 0;
@@ -174,6 +178,7 @@ export function DashboardPage() {
     rawSales.forEach(sale => {
       const saleDate = sale.sold_at?.slice(0, 10) || '';
       const isToday = saleDate === todayStr;
+      const isYesterday = saleDate === yesterdayStr;
       const isThisWeek = saleDate >= weekStartStr;
       const isThisMonth = saleDate.startsWith(monthStartStr);
 
@@ -232,6 +237,10 @@ export function DashboardPage() {
         }
       }
 
+      if (isYesterday) {
+        yesterdaySalesRev += saleRevForScope;
+      }
+
       if (isThisWeek) {
         weekSalesRev += saleRevForScope;
         weekOrdersCount += 1;
@@ -255,6 +264,7 @@ export function DashboardPage() {
 
     return {
       today: { sales: todaySalesRev, transactions: todayOrdersCount },
+      yesterdaySales: yesterdaySalesRev,
       this_week: { sales: weekSalesRev, transactions: weekOrdersCount },
       this_month: { sales: monthSalesRev, transactions: monthOrdersCount },
       gross_profit: Math.max(0, todaySalesRev - todayCost),
@@ -346,33 +356,23 @@ export function DashboardPage() {
   const activeTopSelling = computedData.topSelling;
 
   return (
-    <div className="flex-1 min-h-0 flex flex-col space-y-2.5 sm:space-y-3.5 animate-fade-in pb-16 lg:pb-0">
+    <div className="flex-1 min-h-0 flex flex-col space-y-2.5 sm:space-y-3.5 animate-fade-in">
       {/* ── ROW 1: Header Bar ── */}
-      <div className="flex-shrink-0 flex items-center justify-between gap-2.5">
-        <div>
-          <h1 className="text-lg sm:text-xl font-bold text-surface-50 flex items-center gap-1.5 tracking-tight">
+      <div className="flex-shrink-0 flex items-center justify-between gap-2.5 flex-wrap">
+        <div className="hidden lg:block">
+          <h1 className="text-sm sm:text-base font-extrabold text-surface-100 flex items-center gap-1.5 tracking-tight">
             <svg className="w-4 h-4 text-primary-400" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" /></svg> <span>Business Dashboard</span>
           </h1>
-          <p className="text-surface-400 text-[11px] sm:text-xs">
+          <p className="hidden sm:block text-surface-400 text-[11px] sm:text-xs">
             Operations & Revenue Overview
           </p>
         </div>
-        {/* Live POS Indicator & Refresh Button */}
+        {/* Live POS Indicator */}
         <div className="flex items-center gap-2 shrink-0">
           <div className="hidden sm:flex items-center gap-1.5 text-xs text-surface-400">
             <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
             <span className="font-semibold text-surface-300">Live POS Activity</span>
           </div>
-          <button
-            onClick={loadDashboard}
-            className="h-7 px-2.5 rounded-lg text-surface-300 hover:bg-surface-800 hover:text-surface-100 border border-surface-800/70 transition-colors cursor-pointer shrink-0 flex items-center gap-1.5 text-xs font-semibold shadow-xs"
-            title="Refresh Data"
-          >
-            <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
-            </svg>
-            <span>Refresh</span>
-          </button>
         </div>
       </div>
 
@@ -388,7 +388,11 @@ export function DashboardPage() {
       <div className="flex-shrink-0 grid grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-2.5">
         <MetricCard
           label="Today's Sales"
-          subLabel="Today's Revenue"
+          subLabel={
+            computedData.yesterdaySales > 0
+              ? `${activeTodaySales >= computedData.yesterdaySales ? '+' : ''}${(((activeTodaySales - computedData.yesterdaySales) / computedData.yesterdaySales) * 100).toFixed(0)}% vs yesterday`
+              : `Yesterday: ${formatCurrency(computedData.yesterdaySales)}`
+          }
           value={formatCurrency(activeTodaySales)}
           sub={`${activeTodayOrders} order${activeTodayOrders !== 1 ? 's' : ''}`}
           icon={<svg className="w-5 h-5 text-primary-400" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>}
@@ -415,9 +419,10 @@ export function DashboardPage() {
         />
         <MetricCard
           label="Total Products"
-          subLabel="Catalog Size"
+          subLabel="Tap to view low stock →"
           value={String(activeTotalProducts)}
           sub={`${activeLowStockCount} low stock`}
+          to={activeLowStockCount > 0 ? '/inventory?filter=low' : '/inventory'}
           icon={<svg className="w-5 h-5 text-violet-400" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4" /></svg>}
           gradient="from-violet-500/20 to-violet-700/20"
           border="border-violet-500/30"
@@ -565,8 +570,11 @@ export function DashboardPage() {
                 <span className="flex items-center gap-1"><svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" /></svg><span>Enable Notif</span></span>
               </button>
             )}
-            <Link to="/inventory" className="flex-1 block px-3 py-1.5 rounded-xl bg-surface-800 hover:bg-surface-750 text-surface-200 text-xs text-center font-semibold border border-surface-800/60 transition-colors">
-              Manage Inventory →
+            <Link to="/inventory?filter=low" className="flex-1 block px-3 py-1.5 rounded-xl bg-surface-800 hover:bg-surface-750 text-surface-200 text-xs text-center font-semibold border border-surface-800/60 transition-colors">
+              View Low Stock →
+            </Link>
+            <Link to="/reorder" className="px-3 py-1.5 rounded-xl bg-primary-600/20 hover:bg-primary-600/30 text-primary-300 border border-primary-500/30 text-xs text-center font-semibold transition-colors whitespace-nowrap">
+              Restock →
             </Link>
           </div>
         </div>
@@ -681,11 +689,11 @@ export function DashboardPage() {
   );
 }
 
-function MetricCard({ label, subLabel, value, sub, icon, gradient, border }: {
-  label: string; subLabel?: string; value: string; sub: string; icon: React.ReactNode; gradient: string; border: string;
+function MetricCard({ label, subLabel, value, sub, icon, gradient, border, to }: {
+  label: string; subLabel?: string; value: string; sub: string; icon: React.ReactNode; gradient: string; border: string; to?: string;
 }) {
-  return (
-    <div className={`bg-gradient-to-br ${gradient} rounded-xl p-2.5 sm:p-3.5 border ${border} transition-all shadow-xs`}>
+  const card = (
+    <div className={`bg-gradient-to-br ${gradient} rounded-xl p-2.5 sm:p-3.5 border ${border} transition-all shadow-xs ${to ? 'hover:brightness-110 cursor-pointer' : ''}`}>
       <div className="flex items-start justify-between gap-1.5">
         <div className="min-w-0 flex-1">
           <p className="text-[11px] sm:text-xs text-surface-200 font-bold truncate leading-tight">{label}</p>
@@ -699,4 +707,5 @@ function MetricCard({ label, subLabel, value, sub, icon, gradient, border }: {
       </div>
     </div>
   );
+  return to ? <Link to={to} className="block">{card}</Link> : card;
 }

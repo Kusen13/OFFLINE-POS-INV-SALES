@@ -9,9 +9,10 @@
  */
 
 import { useState, useEffect, useMemo, useCallback } from 'react';
-import { createPortal } from 'react-dom';
+import { AnchoredPopover } from '../../components/common/AnchoredPopover';
 import { formatCurrency } from '../../utils/currency';
 import { SYSTEM_START_DATE } from '../../utils/date';
+import { confirmAction } from '../../utils/uiFeedback';
 import {
   getBillsByMonth,
   saveMonthlyBill,
@@ -220,7 +221,13 @@ export function BillsPage() {
 
   // Delete Bill
   const handleDeleteBill = async (id: string, name: string) => {
-    if (!window.confirm(`Are you sure you want to delete bill "${name}"?`)) return;
+    const ok = await confirmAction({
+      title: 'Delete Bill?',
+      message: `Are you sure you want to delete bill "${name}"?`,
+      confirmLabel: 'Delete',
+      variant: 'danger',
+    });
+    if (!ok) return;
     try {
       await deleteMonthlyBill(id);
       setSuccessMsg(`Removed "${name}".`);
@@ -237,7 +244,13 @@ export function BillsPage() {
     const todayDay = today.getDate();
 
     if (selectedMonth !== todayMonth) {
-      if (!window.confirm(`The selected month (${selectedMonth}) is not the current month. Do you want to record the allocation for Day ${todayDay}?`)) {
+      const ok = await confirmAction({
+        title: 'Different Month Selected',
+        message: `The selected month (${selectedMonth}) is not the current month. Do you want to record the allocation for Day ${todayDay}?`,
+        confirmLabel: 'Record Anyway',
+        variant: 'warning',
+      });
+      if (!ok) {
         return;
       }
     }
@@ -361,7 +374,13 @@ export function BillsPage() {
   };
 
   const handleDeleteCapitalItem = async (itemId: string) => {
-    if (!window.confirm('Are you sure you want to delete this capital item?')) return;
+    const ok = await confirmAction({
+      title: 'Delete Capital Item?',
+      message: 'Are you sure you want to delete this capital item?',
+      confirmLabel: 'Delete',
+      variant: 'danger',
+    });
+    if (!ok) return;
     try {
       const current = await getInitialCapitalConfig();
       const updatedItems = (current.items || []).filter(i => i.id !== itemId);
@@ -377,29 +396,29 @@ export function BillsPage() {
   };
 
   return (
-    <div className="flex-1 min-h-0 flex flex-col space-y-2.5 sm:space-y-3.5 animate-fade-in pb-16 lg:pb-0">
+    <div className="flex-1 min-h-0 flex flex-col space-y-2.5 sm:space-y-3.5 animate-fade-in">
       {/* ── ROW 1: Top Header Bar ── */}
-      <div className="flex-shrink-0 flex items-center justify-between gap-2">
-        <div>
+      <div className="flex-shrink-0 flex items-center justify-between gap-2 flex-wrap">
+        <div className="hidden lg:block">
           <div className="flex items-center gap-2">
-            <h1 className="text-lg sm:text-xl font-bold text-surface-50 tracking-tight flex items-center gap-1.5">
+            <h1 className="text-sm sm:text-base font-extrabold text-surface-100 tracking-tight flex items-center gap-1.5">
               <span>Monthly Bills & ROI Tracker</span>
             </h1>
             {loading && <span className="text-xs text-primary-400 animate-pulse">Loading...</span>}
           </div>
-          <p className="text-surface-400 text-[11px] sm:text-xs">
+          <p className="hidden sm:block text-surface-400 text-[11px] sm:text-xs">
             Sinking Fund & Initial Capital ROI tracking
           </p>
         </div>
 
         {/* Tab Switcher & Month Selector */}
-        <div className="flex items-center gap-2 flex-nowrap shrink-0">
+        <div className="flex items-center justify-between gap-2 w-full lg:w-auto">
           {/* Navigation Pill Switcher */}
-          <div className="flex items-center bg-surface-900/90 p-0.5 rounded-lg border border-surface-800/60 shadow-xs shrink-0">
+          <div className="grid grid-cols-2 sm:flex items-center bg-surface-900/90 p-0.5 rounded-lg border border-surface-800/60 shadow-xs flex-1 lg:flex-initial">
             <button
               type="button"
               onClick={() => setActiveTab('bills')}
-              className={`h-6 px-2.5 rounded-md text-[11px] font-bold flex items-center gap-1 transition-all cursor-pointer whitespace-nowrap ${
+              className={`h-6 px-2.5 rounded-md text-[11px] font-bold flex items-center justify-center gap-1 transition-all cursor-pointer whitespace-nowrap ${
                 activeTab === 'bills'
                   ? 'bg-primary-600 text-white shadow-xs'
                   : 'text-surface-400 hover:text-surface-200'
@@ -410,7 +429,7 @@ export function BillsPage() {
             <button
               type="button"
               onClick={() => setActiveTab('roi')}
-              className={`h-6 px-2.5 rounded-md text-[11px] font-bold flex items-center gap-1 transition-all cursor-pointer whitespace-nowrap ${
+              className={`h-6 px-2.5 rounded-md text-[11px] font-bold flex items-center justify-center gap-1 transition-all cursor-pointer whitespace-nowrap ${
                 activeTab === 'roi'
                   ? 'bg-emerald-600 text-white shadow-xs'
                   : 'text-surface-400 hover:text-surface-200'
@@ -426,7 +445,7 @@ export function BillsPage() {
               type="month"
               value={selectedMonth}
               onChange={e => setSelectedMonth(e.target.value)}
-              className="h-7 px-2 text-xs rounded-lg bg-surface-900 border border-surface-800/60 text-surface-100 font-semibold cursor-pointer focus:outline-none focus:border-primary-500 w-[125px] sm:w-36 shrink-0 shadow-xs"
+              className="h-7 px-2 text-xs rounded-lg bg-surface-900 border border-surface-800/60 text-surface-100 font-semibold cursor-pointer focus:outline-none focus:border-primary-500 w-[132px] sm:w-36 shrink-0 shadow-xs"
             />
           )}
         </div>
@@ -530,7 +549,7 @@ export function BillsPage() {
               </span>
             </div>
 
-            <div className="flex items-center gap-1.5 sm:gap-2 flex-nowrap shrink-0">
+            <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
               <button
                 type="button"
                 onClick={handleAutoAllocateToday}
@@ -553,7 +572,7 @@ export function BillsPage() {
           </div>
 
           {/* Bills Card Container with Interactive Matrix */}
-          <div className="flex-1 min-h-0 bg-surface-900/60 rounded-xl border border-surface-800/40 flex flex-col overflow-hidden shadow-sm">
+          <div className="flex-1 min-h-[240px] sm:min-h-0 bg-surface-900/60 rounded-xl border border-surface-800/40 flex flex-col overflow-hidden shadow-sm">
             {filteredBills.length === 0 ? (
               <div className="p-8 text-center text-surface-400 flex flex-col items-center justify-center flex-1">
                 <div className="w-12 h-12 rounded-2xl bg-surface-800 border border-surface-700/60 flex items-center justify-center text-surface-400 mb-2 mx-auto"><svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M8 14v3m4-3v3m4-3v3M3 21h18M3 10h18M3 7l9-4 9 4M4 10h16v11H4V10z" /></svg></div>
@@ -590,7 +609,7 @@ export function BillsPage() {
                                 {formatCurrency(bill.daily_obligation)}/day
                               </span>
                               <span className="text-[9px] px-1.5 py-0.5 rounded bg-surface-800 text-surface-300 border border-surface-800/40 font-semibold whitespace-nowrap">
-                                {dept ? `${dept.icon} ${dept.name}` : 'All Businesses'}
+                                {dept ? dept.name : 'All Businesses'}
                               </span>
                             </div>
                             {bill.notes && <p className="text-[10px] text-surface-400 mt-0.5 truncate">{bill.notes}</p>}
@@ -678,7 +697,7 @@ export function BillsPage() {
 
                 {/* 2. Desktop Table View (>= md) */}
                 <div className="hidden md:block flex-1 min-h-0 overflow-y-auto overflow-x-auto">
-                  <table className="w-full text-left border-collapse min-w-[700px]">
+                  <table className="w-full text-left border-collapse md:min-w-[700px]">
                     <thead className="sticky top-0 bg-surface-900 border-b border-surface-800/70 z-20 shadow-sm text-surface-300 text-xs">
                       <tr>
                         <th className="px-3 py-2.5 font-bold uppercase tracking-wider w-44">Bill Name</th>
@@ -706,7 +725,7 @@ export function BillsPage() {
                             </td>
                             <td className="px-2 py-2.5">
                               <span className="text-[10px] px-2 py-0.5 rounded bg-surface-800 text-surface-300 border border-surface-800/40 font-semibold whitespace-nowrap">
-                                {dept ? `${dept.icon} ${dept.name}` : 'All Businesses'}
+                                {dept ? dept.name : 'All Businesses'}
                               </span>
                             </td>
                             <td className="px-2 py-2.5 text-right font-semibold text-primary-300 whitespace-nowrap">
@@ -789,65 +808,99 @@ export function BillsPage() {
               </>
             )}
 
-            {/* Collapsible Daily Sinking Matrix (Days 1 to 31) */}
+            {/* 31-Day Sinking Calendar Trigger (Opens full-viewport responsive Calendar Modal) */}
             <div className="border-t border-surface-800/60 bg-surface-900/90 p-2 sm:p-2.5 flex-shrink-0">
               <button
                 type="button"
-                onClick={() => setIsMatrixOpen(prev => !prev)}
+                onClick={() => setIsMatrixOpen(true)}
                 className="w-full flex items-center justify-between text-xs font-bold text-surface-200 hover:text-primary-400 transition-colors cursor-pointer py-0.5"
               >
-                <div className="flex items-center gap-1.5">
-                  <svg className="w-4 h-4 text-primary-400" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" /></svg>
-                  <span>31-Day Sinking Matrix (Days 1–{daysInMonth})</span>
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <svg className="w-4 h-4 text-primary-400 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" /></svg>
+                  <span className="truncate">31-Day Sinking Matrix (Days 1–{daysInMonth})</span>
                   <span className="text-[10px] text-surface-500 font-normal hidden sm:inline">• Click any day to adjust daily allocation</span>
                 </div>
-                <span className="text-[10px] px-2 py-0.5 rounded bg-surface-800 border border-surface-800/40 text-surface-300 font-medium shrink-0 ml-1">
-                  {isMatrixOpen ? 'Hide ▲' : 'Open Calendar ▼'}
+                <span className="text-[10px] px-2.5 py-0.5 rounded bg-primary-600/20 border border-primary-500/40 text-primary-300 font-semibold shrink-0 ml-1">
+                  Open Calendar
                 </span>
               </button>
-
-              {isMatrixOpen && (
-                <div className="overflow-x-auto no-scrollbar pt-2 pb-1 mt-1 border-t border-surface-800/80 animate-fade-in">
-                  <div className="inline-flex flex-col gap-1.5 min-w-full">
-                    {filteredBills.map(bill => (
-                      <div key={bill.id} className="flex items-center gap-1.5 text-xs">
-                        <span className="w-24 truncate font-semibold text-surface-300 shrink-0 text-[11px]" title={bill.name}>
-                          {bill.name}
-                        </span>
-                        <div className="flex items-center gap-1 shrink-0">
-                          {Array.from({ length: daysInMonth }, (_, i) => i + 1).map(day => {
-                            const val = bill.daily_allocations[day] || 0;
-                            const isToday = new Date().getDate() === day && new Date().toISOString().slice(0, 7) === selectedMonth;
-
-                            return (
-                              <button
-                                key={day}
-                                type="button"
-                                onClick={() => handleOpenQuickAlloc(bill, day)}
-                                className={`w-7 h-7 rounded flex flex-col items-center justify-center text-[9px] font-bold transition-all cursor-pointer border ${
-                                  val > 0
-                                    ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-300 hover:bg-emerald-500/30'
-                                    : isToday
-                                    ? 'bg-primary-950/40 border-primary-500/50 text-primary-300 hover:bg-primary-900/40'
-                                    : 'bg-surface-800/80 border-surface-800/50 text-surface-400 hover:bg-surface-700/60 hover:text-surface-200'
-                                }`}
-                                title={`Day ${day}: ${val > 0 ? formatCurrency(val) : '₱0'}`}
-                              >
-                                <span>{day}</span>
-                                {val > 0 && <svg className="w-2.5 h-2.5 text-emerald-400" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M5 13l4 4L19 7" /></svg>}
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
             </div>
 
+            {/* Responsive 31-Day Sinking Calendar Modal */}
+            {isMatrixOpen && (
+              <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4 animate-fade-in">
+                <div className="bg-surface-900 border border-surface-700/80 rounded-2xl w-full max-w-2xl max-h-[85vh] flex flex-col shadow-2xl overflow-hidden">
+                  <div className="px-3 sm:px-4 py-2.5 border-b border-surface-800 flex items-center justify-between gap-2 shrink-0 bg-surface-950/60">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <svg className="w-4 h-4 text-primary-400 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" /></svg>
+                      <h3 className="text-xs sm:text-sm font-bold text-surface-100 truncate">
+                        Sinking Calendar — {selectedMonth}
+                      </h3>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setIsMatrixOpen(false)}
+                      className="h-7 px-2.5 rounded-lg bg-surface-800 hover:bg-surface-700 text-surface-300 text-xs font-semibold cursor-pointer shrink-0"
+                    >
+                      Close
+                    </button>
+                  </div>
+
+                  <div className="flex-1 min-h-0 overflow-y-auto p-3 sm:p-4 space-y-3">
+                    {filteredBills.length === 0 ? (
+                      <div className="py-8 text-center text-surface-400 text-xs space-y-2">
+                        <p>No bills recorded for this business in {selectedMonth}.</p>
+                        <button
+                          type="button"
+                          onClick={() => { setIsMatrixOpen(false); handleOpenBillModal(); }}
+                          className="h-7 px-3 rounded-lg bg-primary-600 hover:bg-primary-500 text-white text-xs font-semibold cursor-pointer"
+                        >
+                          + Add Bill
+                        </button>
+                      </div>
+                    ) : (
+                      filteredBills.map(bill => (
+                        <div key={bill.id} className="p-2.5 rounded-xl bg-surface-950/70 border border-surface-800/80 space-y-2">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-bold text-surface-100 truncate">{bill.name}</span>
+                            <span className="text-[10px] font-mono text-primary-400 shrink-0">
+                              Goal: {formatCurrency(bill.daily_obligation)}/day
+                            </span>
+                          </div>
+                          <div className="grid grid-cols-7 gap-1">
+                            {Array.from({ length: daysInMonth }, (_, i) => i + 1).map(day => {
+                              const val = bill.daily_allocations[day] || 0;
+                              const isToday = new Date().getDate() === day && new Date().toISOString().slice(0, 7) === selectedMonth;
+                              return (
+                                <button
+                                  key={day}
+                                  type="button"
+                                  onClick={() => handleOpenQuickAlloc(bill, day)}
+                                  className={`h-8 rounded-lg flex flex-col items-center justify-center text-[10px] font-bold transition-all cursor-pointer border ${
+                                    val > 0
+                                      ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-300 hover:bg-emerald-500/30'
+                                      : isToday
+                                      ? 'bg-primary-950/50 border-primary-500/60 text-primary-300 hover:bg-primary-900/50'
+                                      : 'bg-surface-800/80 border-surface-800/50 text-surface-400 hover:bg-surface-700/60 hover:text-surface-200'
+                                  }`}
+                                  title={`Day ${day}: ${val > 0 ? formatCurrency(val) : '₱0'}`}
+                                >
+                                  <span>{day}</span>
+                                  {val > 0 && <span className="text-[8px] text-emerald-400 leading-none">✓</span>}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
+
             {/* Pinned Card Footer */}
-            <div className="flex-shrink-0 px-3 py-2 bg-surface-900 border-t border-surface-800/60 flex items-center justify-between text-xs flex-nowrap gap-2">
+            <div className="flex-shrink-0 px-3 py-2 bg-surface-900 border-t border-surface-800/60 flex items-center justify-between text-xs flex-wrap gap-2">
               <span className="text-surface-400 text-[11px]">
                 Bills: <strong className="text-surface-100">{filteredBills.length}</strong> • Daily Sinking Goal:{' '}
                 <strong className="text-primary-400 font-bold">{formatCurrency(billsSummary.dailyTargetTotal)}</strong>
@@ -947,7 +1000,7 @@ export function BillsPage() {
           </div>
 
           {/* Itemized Capital Expense Breakdown Card */}
-          <div className="flex-1 min-h-0 bg-surface-900/60 rounded-xl border border-surface-800/40 flex flex-col overflow-hidden shadow-sm">
+          <div className="flex-1 min-h-[240px] sm:min-h-0 bg-surface-900/60 rounded-xl border border-surface-800/40 flex flex-col overflow-hidden shadow-sm">
             <div className="p-2.5 sm:p-3 bg-surface-900 border-b border-surface-800/60 flex items-center justify-between flex-shrink-0">
               <div>
                 <span className="text-xs sm:text-sm font-bold text-surface-100">
@@ -978,7 +1031,7 @@ export function BillsPage() {
                       <div className="flex items-center gap-1.5 flex-wrap">
                         <p className="text-xs font-semibold text-surface-100 truncate">{item.item_name}</p>
                         <span className="text-[9px] px-1.5 py-0.2 rounded bg-surface-800 text-surface-300 border border-surface-800/40 font-semibold whitespace-nowrap">
-                          {dept ? `${dept.icon} ${dept.name}` : 'All'}
+                          {dept ? dept.name : 'All'}
                         </span>
                       </div>
                       <div className="flex items-center gap-1.5 mt-0.5 text-[9px] text-surface-400">
@@ -1005,7 +1058,7 @@ export function BillsPage() {
 
             {/* Desktop Table for Capital Items (>= md) */}
             <div className="hidden md:block flex-1 min-h-0 overflow-y-auto overflow-x-auto">
-              <table className="w-full text-left border-collapse min-w-[550px]">
+              <table className="w-full text-left border-collapse md:min-w-[550px]">
                 <thead className="sticky top-0 bg-surface-900 border-b border-surface-800/60 z-10 text-xs text-surface-400 uppercase tracking-wider">
                   <tr>
                     <th className="px-3 py-2">Item Description</th>
@@ -1027,7 +1080,7 @@ export function BillsPage() {
                         </td>
                         <td className="px-2 py-2.5">
                           <span className="text-[10px] px-2 py-0.5 rounded bg-surface-800 text-surface-300 border border-surface-800/40 font-semibold whitespace-nowrap">
-                            {dept ? `${dept.icon} ${dept.name}` : 'All'}
+                            {dept ? dept.name : 'All'}
                           </span>
                         </td>
                         <td className="px-2 py-2.5">
@@ -1077,54 +1130,59 @@ export function BillsPage() {
       {/* MODALS */}
       {/* ============================================================== */}
 
-      {/* 1. Add / Edit Bill Modal */}
-      {billModalOpen && createPortal(
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 bg-black/60 backdrop-blur-sm animate-fade-in">
-          <div className="bg-surface-900 border border-surface-800/40 rounded-2xl w-full max-w-md shadow-2xl overflow-hidden animate-slide-up">
-            <div className="p-3.5 sm:p-4 border-b border-surface-800/70 flex items-center justify-between">
-              <h3 className="text-sm sm:text-base font-bold text-surface-50">
+      {/* 1. Add / Edit Bill Anchored Popover */}
+      <AnchoredPopover
+        isOpen={billModalOpen}
+        onClose={() => setBillModalOpen(false)}
+        width={460}
+        className="p-0 overflow-hidden"
+      >
+        <div>
+            <div className="px-4 py-2.5 border-b border-surface-800/70 flex items-center justify-between bg-surface-950/60">
+              <h3 className="text-sm font-bold text-surface-50">
                 {editingBill ? 'Edit Monthly Bill' : 'Add Monthly Bill'}
               </h3>
               <button
                 type="button"
                 onClick={() => setBillModalOpen(false)}
-                className="text-surface-400 hover:text-surface-200 text-lg cursor-pointer"
+                className="text-surface-400 hover:text-surface-200 cursor-pointer"
               >
-                                <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" /></svg>
+                <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" /></svg>
               </button>
             </div>
 
-            <form onSubmit={handleSaveBill} className="p-3.5 sm:p-4 space-y-3">
-              <div>
-                <label className="block text-xs font-semibold text-surface-300 mb-1">Bill Name / Obligation *</label>
-                <input
-                  type="text"
-                  required
-                  placeholder="e.g. Rent, Electricity, Water, Internet, Gas"
-                  value={billForm.name}
-                  onChange={e => setBillForm(f => ({ ...f, name: e.target.value }))}
-                  className="form-input text-sm"
-                />
-              </div>
+            <form onSubmit={handleSaveBill} className="p-3.5 space-y-2.5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block text-[11px] font-semibold text-surface-300 mb-1">Bill Name / Obligation *</label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="e.g. Rent, Electricity, Water"
+                    value={billForm.name}
+                    onChange={e => setBillForm(f => ({ ...f, name: e.target.value }))}
+                    className="form-input text-xs"
+                  />
+                </div>
 
-              <div>
-                <label className="block text-xs font-semibold text-surface-300 mb-1">Business Department</label>
-                <select
-                  value={billForm.business_type}
-                  onChange={e => setBillForm(f => ({ ...f, business_type: e.target.value }))}
-                  className="form-input text-sm"
-                >
-                  <option value="all">All Businesses (Shared Overhead)</option>
-                  {departments.map(d => (
-                    <option key={d.id} value={d.id}>{d.icon} {d.name}</option>
-                  ))}
-                </select>
-                <span className="text-[10px] text-surface-500 mt-0.5 block">Assign to specific business or shared store-wide overhead</span>
+                <div>
+                  <label className="block text-[11px] font-semibold text-surface-300 mb-1">Business Department</label>
+                  <select
+                    value={billForm.business_type}
+                    onChange={e => setBillForm(f => ({ ...f, business_type: e.target.value }))}
+                    className="form-input text-xs"
+                  >
+                    <option value="all">All Businesses (Shared)</option>
+                    {departments.map(d => (
+                      <option key={d.id} value={d.id}>{d.name}</option>
+                    ))}
+                  </select>
+                </div>
               </div>
 
               <div className="grid grid-cols-2 gap-2.5">
                 <div>
-                  <label className="block text-xs font-semibold text-surface-300 mb-1">Daily Sinking Goal (₱) *</label>
+                  <label className="block text-[11px] font-semibold text-surface-300 mb-1">Daily Sinking Goal (₱) *</label>
                   <input
                     type="number"
                     min="1"
@@ -1134,13 +1192,12 @@ export function BillsPage() {
                     onClick={e => (e.target as HTMLInputElement).select()}
                     value={billForm.daily_obligation}
                     onChange={e => setBillForm(f => ({ ...f, daily_obligation: e.target.value }))}
-                    className="form-input text-sm"
+                    className="form-input text-xs"
                   />
-                  <span className="text-[10px] text-surface-500 mt-0.5 block">Daily amount to set aside</span>
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-surface-300 mb-1">Total Target Amount (₱) *</label>
+                  <label className="block text-[11px] font-semibold text-surface-300 mb-1">Total Target Amount (₱) *</label>
                   <input
                     type="number"
                     min="1"
@@ -1150,35 +1207,36 @@ export function BillsPage() {
                     onClick={e => (e.target as HTMLInputElement).select()}
                     value={billForm.total_target_amount}
                     onChange={e => setBillForm(f => ({ ...f, total_target_amount: e.target.value }))}
-                    className="form-input text-sm"
+                    className="form-input text-xs"
                   />
-                  <span className="text-[10px] text-surface-500 mt-0.5 block">Total monthly amount</span>
                 </div>
               </div>
 
-              <div>
-                <label className="block text-xs font-semibold text-surface-300 mb-1">Due Date (Optional)</label>
-                <input
-                  type="date"
-                  value={billForm.due_date}
-                  min={SYSTEM_START_DATE}
-                  onChange={e => {
-                    const rawVal = e.target.value;
-                    setBillForm(f => ({ ...f, due_date: rawVal && rawVal < SYSTEM_START_DATE ? SYSTEM_START_DATE : rawVal }));
-                  }}
-                  className="form-input text-sm"
-                />
-              </div>
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block text-[11px] font-semibold text-surface-300 mb-1">Due Date (Optional)</label>
+                  <input
+                    type="date"
+                    value={billForm.due_date}
+                    min={SYSTEM_START_DATE}
+                    onChange={e => {
+                      const rawVal = e.target.value;
+                      setBillForm(f => ({ ...f, due_date: rawVal && rawVal < SYSTEM_START_DATE ? SYSTEM_START_DATE : rawVal }));
+                    }}
+                    className="form-input text-xs"
+                  />
+                </div>
 
-              <div>
-                <label className="block text-xs font-semibold text-surface-300 mb-1">Notes / Description (Optional)</label>
-                <input
-                  type="text"
-                  placeholder="e.g. Pay before 30th of the month"
-                  value={billForm.notes}
-                  onChange={e => setBillForm(f => ({ ...f, notes: e.target.value }))}
-                  className="form-input text-sm"
-                />
+                <div>
+                  <label className="block text-[11px] font-semibold text-surface-300 mb-1">Notes (Optional)</label>
+                  <input
+                    type="text"
+                    placeholder="e.g. Pay before 30th"
+                    value={billForm.notes}
+                    onChange={e => setBillForm(f => ({ ...f, notes: e.target.value }))}
+                    className="form-input text-xs"
+                  />
+                </div>
               </div>
 
               <div className="flex items-center justify-end gap-2 pt-2 border-t border-surface-800/60">
@@ -1197,24 +1255,27 @@ export function BillsPage() {
                 </button>
               </div>
             </form>
-          </div>
-        </div>,
-        document.body
-      )}
+        </div>
+      </AnchoredPopover>
 
-      {/* 2. Quick Allocation Modal for Single Day */}
-      {quickAllocModal && createPortal(
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 bg-black/60 backdrop-blur-sm animate-fade-in">
-          <div className="bg-surface-900 border border-surface-800/40 rounded-2xl w-full max-w-xs shadow-2xl p-4 animate-slide-up">
+      {/* 2. Quick Allocation Anchored Popover for Single Day */}
+      <AnchoredPopover
+        isOpen={Boolean(quickAllocModal)}
+        onClose={() => setQuickAllocModal(null)}
+        width={300}
+        className="space-y-2.5"
+      >
+        {quickAllocModal && (
+          <>
             <h3 className="text-sm font-bold text-surface-100">
               Allocation for {quickAllocModal.bill.name}
             </h3>
-            <p className="text-xs text-surface-400 mt-0.5">
-              Day {quickAllocModal.day} of {selectedMonth} (Daily Target: {formatCurrency(quickAllocModal.bill.daily_obligation)})
+            <p className="text-[11px] text-surface-400">
+              Day {quickAllocModal.day} of {selectedMonth} (Target: {formatCurrency(quickAllocModal.bill.daily_obligation)})
             </p>
 
-            <div className="my-3">
-              <label className="block text-xs font-semibold text-surface-300 mb-1">Allocated Sinking Fund Amount (₱)</label>
+            <div>
+              <label className="block text-[11px] font-semibold text-surface-300 mb-1">Allocated Amount (₱)</label>
               <input
                 type="number"
                 min="0"
@@ -1226,7 +1287,7 @@ export function BillsPage() {
                 className="form-input text-base font-bold text-center"
               />
               <span className="text-[10px] text-surface-500 mt-1 block text-center">
-                Enter 0 to reset or remove the allocation for this day.
+                Enter 0 to reset allocation for this day.
               </span>
             </div>
 
@@ -1246,61 +1307,67 @@ export function BillsPage() {
                 Save
               </button>
             </div>
-          </div>
-        </div>,
-        document.body
-      )}
+          </>
+        )}
+      </AnchoredPopover>
 
-      {/* 3. Initial Capital Config Modal */}
-      {capitalModalOpen && createPortal(
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 bg-black/60 backdrop-blur-sm animate-fade-in">
-          <div className="bg-surface-900 border border-surface-800/40 rounded-2xl w-full max-w-sm shadow-2xl p-4 animate-slide-up">
-            <h3 className="text-sm sm:text-base font-bold text-surface-100">
-              Configure Initial Capital (ROI Goal)
-            </h3>
-            <p className="text-xs text-surface-400 mt-0.5">
-              Set total initial capital invested to project break-even and payback milestone dates.
-            </p>
+      {/* 3. Initial Capital Config Anchored Popover */}
+      <AnchoredPopover
+        isOpen={capitalModalOpen}
+        onClose={() => setCapitalModalOpen(false)}
+        width={420}
+        className="space-y-2.5"
+      >
+            <div>
+              <h3 className="text-sm font-bold text-surface-100">
+                Configure Initial Capital (ROI Goal)
+              </h3>
+              <p className="text-[11px] text-surface-400 mt-0.5">
+                Set total capital invested to project break-even dates.
+              </p>
+            </div>
 
-            <form onSubmit={handleSaveCapitalConfig} className="space-y-3 mt-3">
-              <div>
-                <label className="block text-xs font-semibold text-surface-300 mb-1">Total Initial Capital (₱) *</label>
-                <input
-                  type="number"
-                  min="0"
-                  required
-                  onFocus={e => e.target.select()}
-                  onClick={e => (e.target as HTMLInputElement).select()}
-                  value={capitalForm.total_capital}
-                  onChange={e => setCapitalForm(f => ({ ...f, total_capital: e.target.value }))}
-                  placeholder="e.g. 50000"
-                  className="form-input text-sm font-bold"
-                />
+            <form onSubmit={handleSaveCapitalConfig} className="space-y-2.5">
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block text-[11px] font-semibold text-surface-300 mb-1">Initial Capital (₱) *</label>
+                  <input
+                    type="number"
+                    min="0"
+                    required
+                    onFocus={e => e.target.select()}
+                    onClick={e => (e.target as HTMLInputElement).select()}
+                    value={capitalForm.total_capital}
+                    onChange={e => setCapitalForm(f => ({ ...f, total_capital: e.target.value }))}
+                    placeholder="e.g. 50000"
+                    className="form-input text-xs font-bold"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-semibold text-surface-300 mb-1">Start Date *</label>
+                  <input
+                    type="date"
+                    required
+                    value={capitalForm.business_start_date}
+                    min={SYSTEM_START_DATE}
+                    onChange={e => {
+                      const rawVal = e.target.value;
+                      setCapitalForm(f => ({ ...f, business_start_date: rawVal && rawVal < SYSTEM_START_DATE ? SYSTEM_START_DATE : rawVal }));
+                    }}
+                    className="form-input text-xs"
+                  />
+                </div>
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-surface-300 mb-1">Business Launch / Start Date *</label>
-                <input
-                  type="date"
-                  required
-                  value={capitalForm.business_start_date}
-                  min={SYSTEM_START_DATE}
-                  onChange={e => {
-                    const rawVal = e.target.value;
-                    setCapitalForm(f => ({ ...f, business_start_date: rawVal && rawVal < SYSTEM_START_DATE ? SYSTEM_START_DATE : rawVal }));
-                  }}
-                  className="form-input text-sm"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-surface-300 mb-1">Notes / Description (Optional)</label>
+                <label className="block text-[11px] font-semibold text-surface-300 mb-1">Notes / Description (Optional)</label>
                 <input
                   type="text"
                   value={capitalForm.notes}
                   onChange={e => setCapitalForm(f => ({ ...f, notes: e.target.value }))}
-                  placeholder="e.g. Grills, commercial freezers, and store advance deposit"
-                  className="form-input text-sm"
+                  placeholder="e.g. Grills, freezers, store deposit"
+                  className="form-input text-xs"
                 />
               </div>
 
@@ -1320,48 +1387,52 @@ export function BillsPage() {
                 </button>
               </div>
             </form>
-          </div>
-        </div>,
-        document.body
-      )}
+      </AnchoredPopover>
 
-      {/* 4. Add Capital Item Modal */}
-      {capitalItemModalOpen && createPortal(
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 bg-black/60 backdrop-blur-sm animate-fade-in">
-          <div className="bg-surface-900 border border-surface-800/40 rounded-2xl w-full max-w-sm shadow-2xl p-4 animate-slide-up">
-            <h3 className="text-sm sm:text-base font-bold text-surface-100">Add Capital Item</h3>
-            <p className="text-xs text-surface-400 mt-0.5">Record equipment, fixtures, deposits, or start-up inventory.</p>
+      {/* 4. Add Capital Item Anchored Popover */}
+      <AnchoredPopover
+        isOpen={capitalItemModalOpen}
+        onClose={() => setCapitalItemModalOpen(false)}
+        width={420}
+        className="space-y-2.5"
+      >
+            <div>
+              <h3 className="text-sm font-bold text-surface-100">Add Capital Item</h3>
+              <p className="text-[11px] text-surface-400 mt-0.5">Record equipment, fixtures, or deposits.</p>
+            </div>
 
-            <form onSubmit={handleSaveCapitalItem} className="space-y-3 mt-3">
-              <div>
-                <label className="block text-xs font-semibold text-surface-300 mb-1">Item Description *</label>
-                <input
-                  type="text"
-                  required
-                  value={itemForm.item_name}
-                  onChange={e => setItemForm(f => ({ ...f, item_name: e.target.value }))}
-                  placeholder="e.g. Chest Freezer, BBQ Grill, Signboard"
-                  className="form-input text-sm"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-surface-300 mb-1">Business Department</label>
-                <select
-                  value={itemForm.business_type}
-                  onChange={e => setItemForm(f => ({ ...f, business_type: e.target.value }))}
-                  className="form-input text-sm"
-                >
-                  <option value="all">All Businesses (Store-wide)</option>
-                  {departments.map(d => (
-                    <option key={d.id} value={d.id}>{d.icon} {d.name}</option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="grid grid-cols-2 gap-2">
+            <form onSubmit={handleSaveCapitalItem} className="space-y-2.5">
+              <div className="grid grid-cols-2 gap-2.5">
                 <div>
-                  <label className="block text-xs font-semibold text-surface-300 mb-1">Amount (₱) *</label>
+                  <label className="block text-[11px] font-semibold text-surface-300 mb-1">Item Description *</label>
+                  <input
+                    type="text"
+                    required
+                    value={itemForm.item_name}
+                    onChange={e => setItemForm(f => ({ ...f, item_name: e.target.value }))}
+                    placeholder="e.g. Chest Freezer, Grill"
+                    className="form-input text-xs"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-semibold text-surface-300 mb-1">Business Department</label>
+                  <select
+                    value={itemForm.business_type}
+                    onChange={e => setItemForm(f => ({ ...f, business_type: e.target.value }))}
+                    className="form-input text-xs"
+                  >
+                    <option value="all">All Businesses</option>
+                    {departments.map(d => (
+                      <option key={d.id} value={d.id}>{d.name}</option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <div>
+                  <label className="block text-[11px] font-semibold text-surface-300 mb-1">Amount (₱) *</label>
                   <input
                     type="number"
                     min="1"
@@ -1370,17 +1441,17 @@ export function BillsPage() {
                     onClick={e => (e.target as HTMLInputElement).select()}
                     value={itemForm.amount}
                     onChange={e => setItemForm(f => ({ ...f, amount: e.target.value }))}
-                    placeholder="e.g. 15000"
-                    className="form-input text-sm"
+                    placeholder="15000"
+                    className="form-input text-xs"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-surface-300 mb-1">Category</label>
+                  <label className="block text-[11px] font-semibold text-surface-300 mb-1">Category</label>
                   <select
                     value={itemForm.category}
                     onChange={e => setItemForm(f => ({ ...f, category: e.target.value }))}
-                    className="form-input text-sm"
+                    className="form-input text-xs"
                   >
                     <option value="Equipment">Equipment</option>
                     <option value="Deposit">Deposit</option>
@@ -1389,20 +1460,20 @@ export function BillsPage() {
                     <option value="Permits">Permits</option>
                   </select>
                 </div>
-              </div>
 
-              <div>
-                <label className="block text-xs font-semibold text-surface-300 mb-1">Date Invested</label>
-                <input
-                  type="date"
-                  value={itemForm.date_invested}
-                  min={SYSTEM_START_DATE}
-                  onChange={e => {
-                    const rawVal = e.target.value;
-                    setItemForm(f => ({ ...f, date_invested: rawVal && rawVal < SYSTEM_START_DATE ? SYSTEM_START_DATE : rawVal }));
-                  }}
-                  className="form-input text-sm"
-                />
+                <div>
+                  <label className="block text-[11px] font-semibold text-surface-300 mb-1">Date Invested</label>
+                  <input
+                    type="date"
+                    value={itemForm.date_invested}
+                    min={SYSTEM_START_DATE}
+                    onChange={e => {
+                      const rawVal = e.target.value;
+                      setItemForm(f => ({ ...f, date_invested: rawVal && rawVal < SYSTEM_START_DATE ? SYSTEM_START_DATE : rawVal }));
+                    }}
+                    className="form-input text-xs"
+                  />
+                </div>
               </div>
 
               <div className="flex items-center justify-end gap-2 pt-2 border-t border-surface-800/60">
@@ -1421,10 +1492,7 @@ export function BillsPage() {
                 </button>
               </div>
             </form>
-          </div>
-        </div>,
-        document.body
-      )}
+      </AnchoredPopover>
     </div>
   );
 }

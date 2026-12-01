@@ -96,6 +96,33 @@ export type ItemType = 'product' | 'supply' | 'service';
  */
 export type WeightUnit = 'kg' | 'g' | 'tali' | 'bundle' | 'puso' | 'pcs' | 'sticks' | 'bottle' | 'pack' | 'sako' | 'lata' | 'piraso';
 
+export interface PriceTier {
+  min_qty: number;
+  price: number;
+}
+
+/**
+ * Resolve the effective unit price for a given quantity using quantity-based price tiers.
+ * Picks the highest matching min_qty <= qty.
+ */
+export function resolveTierPrice(
+  basePrice: number,
+  tiers: PriceTier[] | undefined,
+  qty: number
+): { unitPrice: number; appliedMinQty: number | null } {
+  if (!tiers || tiers.length === 0 || qty <= 0) {
+    return { unitPrice: basePrice, appliedMinQty: null };
+  }
+  const sorted = [...tiers]
+    .filter((t) => Number(t.min_qty) > 0 && Number(t.price) > 0)
+    .sort((a, b) => Number(b.min_qty) - Number(a.min_qty));
+  const match = sorted.find((t) => qty >= Number(t.min_qty));
+  if (match) {
+    return { unitPrice: Number(match.price), appliedMinQty: Number(match.min_qty) };
+  }
+  return { unitPrice: basePrice, appliedMinQty: null };
+}
+
 export interface Product {
   id: number;
   category_id: number;
@@ -117,6 +144,7 @@ export interface Product {
   supplier_id?: string;         // UUID of linked supplier
   supplier_name?: string;       // Denormalized supplier name for quick display
   reseller_price?: number;      // Wholesale / reseller price per unit
+  price_tiers?: PriceTier[];    // Quantity-based Marites-style price tiers (e.g. 5+ @ ₱23, 12+ @ ₱20)
   parent_product_id?: number | null;  // Master/parent SKU for linked variant conversions
   conversion_multiplier?: number;      // Multiplier vs base unit (e.g. 5 for 5kg pack, 25 for 25kg sako)
   image_path: string | null;
@@ -135,6 +163,7 @@ export interface ProductFormData {
   cost_price: number;
   selling_price: number;        // Required only for 'product' type; 0 for 'supply'
   reseller_price?: number;
+  price_tiers?: PriceTier[];
   parent_product_id?: number | null;
   conversion_multiplier?: number;
   current_stock?: number;

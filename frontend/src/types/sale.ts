@@ -2,6 +2,8 @@
 // Sale Types
 // ============================================================
 
+import type { PriceTier } from './product';
+
 export type SyncStatus = 'PENDING' | 'SYNCED' | 'FAILED';
 
 export interface CartItem {
@@ -21,6 +23,9 @@ export interface CartItem {
   is_wholesale?: boolean;   // true if wholesale/pakyawan pricing is applied
   retail_price?: number;    // original retail unit price
   wholesale_price?: number; // wholesale / reseller unit price
+  // Quantity-based Price Tiers
+  price_tiers?: PriceTier[];
+  active_tier_min_qty?: number | null;
 }
 
 export interface SplitPaymentLine {

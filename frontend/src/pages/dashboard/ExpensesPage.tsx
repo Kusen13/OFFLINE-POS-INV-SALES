@@ -5,7 +5,6 @@
  */
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import { createPortal } from 'react-dom';
 import { fetchExpenses, createExpense, updateExpense, deleteExpense } from '../../api/endpoints';
 import { replaceAllExpenses, getAllExpenses, saveLocalExpense, deleteLocalExpense } from '../../db/expenseRepository';
 import { addPendingMutation, removeMutationByTempId } from '../../db/mutationRepository';
@@ -15,6 +14,8 @@ import { formatDate, getTodayStr, SYSTEM_START_DATE } from '../../utils/date';
 import { BusinessFilterRibbon } from '../../components/common/BusinessFilterRibbon';
 import { getAllBusinessDepartments } from '../../utils/businessStorage';
 import type { Expense } from '../../types/inventory';
+import { showToast } from '../../utils/uiFeedback';
+import { AnchoredPopover } from '../../components/common/AnchoredPopover';
 
 export function ExpensesPage() {
   const [allExpenses, setAllExpenses] = useState<(Expense & { is_pending?: boolean })[]>([]);
@@ -244,7 +245,7 @@ export function ExpensesPage() {
   // Export to CSV
   const handleExportCSV = () => {
     if (filteredExpenses.length === 0) {
-      alert('No expense records available to export.');
+      showToast('No expense records available to export.', 'warning');
       return;
     }
 
@@ -359,7 +360,7 @@ export function ExpensesPage() {
       }
       useSyncStore.getState().refreshCounts();
     } catch (err) {
-      alert(err instanceof Error ? err.message : 'Failed to delete expense');
+      showToast(err instanceof Error ? err.message : 'Failed to delete expense', 'error');
     } finally {
       setDeleteConfirm(null);
       loadExpenses();
@@ -370,17 +371,40 @@ export function ExpensesPage() {
     <div className="flex-1 min-h-0 flex flex-col gap-2 p-1 sm:p-2 animate-fade-in">
 
       {/* ── ROW 1: Compact Title & Period Quick-Tabs ── */}
-      <div className="flex-shrink-0 flex items-center justify-between gap-2 flex-wrap">
-        <div className="flex items-center gap-2 flex-wrap">
-          <div className="flex items-center gap-1.5">
-            <svg className="w-5 h-5 text-primary-400" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" /></svg>
-            <h1 className="text-base sm:text-lg font-black text-surface-100 tracking-tight">
-              Expenses & Disbursements
+      <div className="flex-shrink-0 flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 sm:gap-2">
+        <div className="flex items-center justify-between sm:justify-start gap-2 w-full sm:w-auto">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <svg className="w-4 h-4 text-primary-400 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" /></svg>
+            <h1 className="text-sm sm:text-base font-extrabold text-surface-100 tracking-tight truncate">
+              Expenses
             </h1>
           </div>
 
-          {/* Inlined Period Preset Tabs */}
-          <div className="flex items-center gap-1 bg-surface-900/90 p-0.5 rounded-lg border border-surface-800/60 ml-1">
+          {/* Mobile Action Buttons inline with Title */}
+          <div className="flex sm:hidden items-center gap-1 shrink-0">
+            <button
+              type="button"
+              onClick={handleExportCSV}
+              className="h-7 px-2 rounded-lg bg-surface-800 hover:bg-surface-700 text-surface-200 border border-surface-800/60 text-[11px] font-bold transition-all shadow-xs flex items-center gap-1 cursor-pointer active:scale-95"
+              title="Export CSV report"
+            >
+              <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" /></svg>
+              <span>CSV</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setEditing(null);
+                setShowForm(true);
+              }}
+              className="h-7 px-2.5 rounded-lg bg-primary-600 hover:bg-primary-500 text-white text-[11px] font-bold transition-all shadow-xs flex items-center gap-1 cursor-pointer active:scale-95"
+            >
+              <span>+ Expense</span>
+            </button>
+          </div>
+
+          {/* Desktop Inlined Period Preset Tabs */}
+          <div className="hidden sm:flex items-center gap-1 bg-surface-900/90 p-0.5 rounded-lg border border-surface-800/60 ml-1">
             <button
               type="button"
               onClick={() => handleSetPreset('today')}
@@ -402,7 +426,7 @@ export function ExpensesPage() {
             <button
               type="button"
               onClick={() => handleSetPreset('this_week')}
-              className="px-2 py-0.5 rounded text-[10px] font-bold text-surface-400 hover:text-surface-200 cursor-pointer transition-all hidden xs:inline-block"
+              className="px-2 py-0.5 rounded text-[10px] font-bold text-surface-400 hover:text-surface-200 cursor-pointer transition-all"
             >
               This Week
             </button>
@@ -427,7 +451,47 @@ export function ExpensesPage() {
           </div>
         </div>
 
-        <div className="flex items-center gap-1.5 shrink-0">
+        {/* Mobile Full-Width Period Preset Tabs */}
+        <div className="grid grid-cols-4 sm:hidden items-center gap-0.5 bg-surface-900/90 p-0.5 rounded-lg border border-surface-800/60 w-full">
+          <button
+            type="button"
+            onClick={() => handleSetPreset('today')}
+            className={`h-6 px-1 rounded text-[10px] font-bold cursor-pointer transition-all text-center ${
+              dateFrom === todayStr && dateTo === todayStr
+                ? 'bg-primary-600 text-white shadow-xs'
+                : 'text-surface-400 hover:text-surface-200'
+            }`}
+          >
+            Today
+          </button>
+          <button
+            type="button"
+            onClick={() => handleSetPreset('yesterday')}
+            className="h-6 px-1 rounded text-[10px] font-bold text-surface-400 hover:text-surface-200 cursor-pointer transition-all text-center"
+          >
+            Yesterday
+          </button>
+          <button
+            type="button"
+            onClick={() => handleSetPreset('this_month')}
+            className="h-6 px-1 rounded text-[10px] font-bold text-surface-400 hover:text-surface-200 cursor-pointer transition-all text-center"
+          >
+            This Month
+          </button>
+          <button
+            type="button"
+            onClick={() => handleSetPreset('all')}
+            className={`h-6 px-1 rounded text-[10px] font-bold cursor-pointer transition-all text-center ${
+              !dateFrom && !dateTo
+                ? 'bg-primary-600 text-white shadow-xs'
+                : 'text-surface-400 hover:text-surface-200'
+            }`}
+          >
+            All Time
+          </button>
+        </div>
+
+        <div className="hidden sm:flex items-center gap-1.5 shrink-0">
           <button
             type="button"
             onClick={handleExportCSV}
@@ -446,7 +510,7 @@ export function ExpensesPage() {
             }}
             className="h-7 px-3 rounded-lg bg-primary-600 hover:bg-primary-500 text-white text-[11px] font-bold transition-all shadow-xs flex items-center gap-1 cursor-pointer active:scale-95"
           >
-            <span>+ Record Expense</span>
+            <span>Record Expense</span>
           </button>
         </div>
       </div>
@@ -459,8 +523,8 @@ export function ExpensesPage() {
         className="w-full shrink-0"
       />
 
-      {/* ── ROW 3: Single Unified Search, Filter Dropdowns & Inlined Metrics Bar ── */}
-      <div className="flex-shrink-0 flex items-center gap-1.5 flex-nowrap overflow-x-auto no-scrollbar">
+      {/* ── ROW 3: Responsive Search, Filter Dropdowns & Metrics (No clipping) ── */}
+      <div className="flex-shrink-0 flex items-center gap-1.5 flex-wrap">
         {/* Search Input */}
         <div className="relative flex-1 min-w-[130px] max-w-xs">
           <svg className="absolute left-2 top-1/2 -translate-y-1/2 w-3 h-3 text-surface-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -553,39 +617,43 @@ export function ExpensesPage() {
           />
         </div>
 
-        {/* Inlined Metrics Summary Pills */}
-        <span className="h-7 px-2 rounded-lg bg-surface-850/70 border border-surface-800/40 flex items-center gap-1 text-[10px] font-bold shrink-0">
-          <span className="text-surface-400">Today</span>
-          <span className="text-amber-300 font-mono">{formatCurrency(todayTotal)}</span>
-          <span className="text-surface-500 hidden sm:inline">({todayItems.length})</span>
-        </span>
-        <span className="h-7 px-2 rounded-lg bg-surface-850/70 border border-surface-800/40 flex items-center gap-1 text-[10px] font-bold shrink-0">
-          <span className="text-surface-400">Period</span>
-          <span className="text-rose-400 font-mono">{formatCurrency(filteredTotal)}</span>
-          <span className="text-surface-500 hidden sm:inline">({filteredExpenses.length})</span>
-        </span>
-        <span className="h-7 px-2 rounded-lg bg-surface-850/70 border border-surface-800/40 flex items-center gap-1 text-[10px] font-bold shrink-0 hidden md:flex">
-          <span className="text-surface-400">Top Driver</span>
-          <span className="text-surface-200 truncate max-w-[80px]">{topCategory.name}</span>
-        </span>
-        <span className="h-7 px-2 rounded-lg bg-surface-850/70 border border-surface-800/40 flex items-center gap-1 text-[10px] font-bold shrink-0 hidden lg:flex">
-          <span className="text-surface-400">Lifetime</span>
-          <span className="text-surface-200 font-mono">{formatCurrency(allTimeTotal)}</span>
-        </span>
+        {/* Inlined Metrics Summary Pills + Templates Toggle on 1 Slim Row */}
+        <div className="flex items-center justify-between gap-1.5 w-full sm:w-auto sm:flex-1">
+          <div className="flex items-center gap-1.5 flex-wrap">
+            <span className="h-7 px-2 rounded-lg bg-surface-850/70 border border-surface-800/40 flex items-center gap-1 text-[10px] font-bold shrink-0">
+              <span className="text-surface-400">Today</span>
+              <span className="text-amber-300 font-mono">{formatCurrency(todayTotal)}</span>
+              <span className="text-surface-500 hidden sm:inline">({todayItems.length})</span>
+            </span>
+            <span className="h-7 px-2 rounded-lg bg-surface-850/70 border border-surface-800/40 flex items-center gap-1 text-[10px] font-bold shrink-0">
+              <span className="text-surface-400">Period</span>
+              <span className="text-rose-400 font-mono">{formatCurrency(filteredTotal)}</span>
+              <span className="text-surface-500 hidden sm:inline">({filteredExpenses.length})</span>
+            </span>
+            <span className="h-7 px-2 rounded-lg bg-surface-850/70 border border-surface-800/40 flex items-center gap-1 text-[10px] font-bold shrink-0 hidden md:flex">
+              <span className="text-surface-400">Top Driver</span>
+              <span className="text-surface-200 truncate max-w-[80px]">{topCategory.name}</span>
+            </span>
+            <span className="h-7 px-2 rounded-lg bg-surface-850/70 border border-surface-800/40 flex items-center gap-1 text-[10px] font-bold shrink-0 hidden lg:flex">
+              <span className="text-surface-400">Lifetime</span>
+              <span className="text-surface-200 font-mono">{formatCurrency(allTimeTotal)}</span>
+            </span>
+          </div>
 
-        {/* Quick Templates Toggle */}
-        <button
-          type="button"
-          onClick={() => setShowQuickPills(p => !p)}
-          className={`h-7 px-2 rounded-lg border text-[10px] font-semibold flex items-center gap-1 cursor-pointer shrink-0 ml-auto transition-colors ${
-            showQuickPills 
-              ? 'bg-primary-600 text-white border-primary-500' 
-              : 'bg-surface-900 border-surface-800/60 text-surface-400 hover:text-surface-200'
-          }`}
-        >
-          <span className="flex items-center gap-1.5"><svg className="w-3.5 h-3.5 text-amber-400" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 10V3L4 14h7v7l9-11h-7z" /></svg><span>Templates</span></span>
-          <span>{showQuickPills ? '▲' : '▼'}</span>
-        </button>
+          {/* Quick Templates Toggle */}
+          <button
+            type="button"
+            onClick={() => setShowQuickPills(p => !p)}
+            className={`h-7 px-2 rounded-lg border text-[10px] font-semibold flex items-center gap-1 cursor-pointer shrink-0 transition-colors ${
+              showQuickPills 
+                ? 'bg-primary-600 text-white border-primary-500' 
+                : 'bg-surface-900 border-surface-800/60 text-surface-400 hover:text-surface-200'
+            }`}
+          >
+            <span className="flex items-center gap-1"><svg className="w-3.5 h-3.5 text-amber-400" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 10V3L4 14h7v7l9-11h-7z" /></svg><span>Templates</span></span>
+            <span>{showQuickPills ? '▲' : '▼'}</span>
+          </button>
+        </div>
       </div>
 
       {/* Collapsible Quick-Add Template Pills */}
@@ -619,7 +687,7 @@ export function ExpensesPage() {
       )}
 
       {/* ── MAIN DATA TABLE (EXPENSE AUDIT LEDGER) ── */}
-      <div className="flex-1 min-h-0 bg-surface-900 rounded-xl border border-surface-800/40 flex flex-col overflow-hidden shadow-sm">
+      <div className="flex-1 min-h-[240px] sm:min-h-0 bg-surface-900 rounded-xl border border-surface-800/40 flex flex-col overflow-hidden shadow-sm">
         {loading ? (
           <div className="flex-1 flex flex-col items-center justify-center py-16">
             <div className="w-8 h-8 border-3 border-primary-500/30 border-t-primary-500 rounded-full animate-spin" />
@@ -636,31 +704,31 @@ export function ExpensesPage() {
         ) : (
           <>
             <div className="flex-1 min-h-0 overflow-y-auto overflow-x-auto">
-              <table className="w-full text-left border-collapse min-w-[650px] whitespace-nowrap">
+              <table className="w-full text-left border-collapse">
                 <thead className="sticky top-0 bg-surface-950 border-b border-surface-800/70 z-10 shadow-xs">
                   <tr>
-                    <th className="px-3 py-2.5 text-[11px] font-bold text-surface-400 uppercase w-10">
+                    <th className="px-3 py-2.5 text-[11px] font-bold text-surface-400 uppercase w-10 hidden md:table-cell">
                       #
                     </th>
-                    <th className="px-3 py-2.5 text-[11px] font-bold text-surface-400 uppercase">
+                    <th className="px-3 py-2.5 text-[11px] font-bold text-surface-400 uppercase hidden sm:table-cell">
                       Date
                     </th>
-                    <th className="px-3 py-2.5 text-[11px] font-bold text-surface-400 uppercase">
+                    <th className="px-3 py-2.5 text-[11px] font-bold text-surface-400 uppercase hidden lg:table-cell">
                       Department
                     </th>
-                    <th className="px-3 py-2.5 text-[11px] font-bold text-surface-400 uppercase">
+                    <th className="px-3 py-2.5 text-[11px] font-bold text-surface-400 uppercase hidden md:table-cell">
                       Category
                     </th>
-                    <th className="px-3 py-2.5 text-[11px] font-bold text-surface-400 uppercase">
+                    <th className="px-2.5 sm:px-3 py-2.5 text-[11px] font-bold text-surface-400 uppercase">
                       Description
                     </th>
-                    <th className="px-3 py-2.5 text-[11px] font-bold text-surface-400 uppercase">
+                    <th className="px-3 py-2.5 text-[11px] font-bold text-surface-400 uppercase hidden md:table-cell">
                       Source
                     </th>
-                    <th className="px-3 py-2.5 text-[11px] font-bold text-surface-400 uppercase text-right">
+                    <th className="px-2.5 sm:px-3 py-2.5 text-[11px] font-bold text-surface-400 uppercase text-right">
                       Amount
                     </th>
-                    <th className="px-3 py-2.5 text-[11px] font-bold text-surface-400 uppercase text-right w-20">
+                    <th className="px-2.5 sm:px-3 py-2.5 text-[11px] font-bold text-surface-400 uppercase text-right w-16 sm:w-20">
                       Actions
                     </th>
                   </tr>
@@ -673,13 +741,13 @@ export function ExpensesPage() {
 
                     return (
                       <tr key={exp.id} className="hover:bg-surface-800/40 transition-colors">
-                        <td className="px-3 py-2 text-surface-500 font-mono text-[11px]">
+                        <td className="px-3 py-2 text-surface-500 font-mono text-[11px] hidden md:table-cell">
                           {rowNumber}
                         </td>
-                        <td className="px-3 py-2 font-semibold text-surface-200">
+                        <td className="px-3 py-2 font-semibold text-surface-200 hidden sm:table-cell">
                           {formatDate(exp.expense_date)}
                         </td>
-                        <td className="px-3 py-2">
+                        <td className="px-3 py-2 hidden lg:table-cell">
                           <span className="px-2 py-0.5 rounded-lg bg-surface-800 text-surface-300 border border-surface-800/40 text-[10px] font-bold inline-flex items-center gap-1">
                             {(() => {
                               const bType = exp.business_type || 'all';
@@ -694,7 +762,7 @@ export function ExpensesPage() {
                             })()}
                           </span>
                         </td>
-                        <td className="px-3 py-2">
+                        <td className="px-3 py-2 hidden md:table-cell">
                           <span
                             className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${getCategoryColor(
                               exp.category
@@ -703,17 +771,20 @@ export function ExpensesPage() {
                             {exp.category}
                           </span>
                         </td>
-                        <td className="px-3 py-2 font-medium text-surface-100 max-w-[280px]">
+                        <td className="px-2 sm:px-3 py-2 font-medium text-surface-100 max-w-[145px] sm:max-w-[280px]">
                           <div className="flex items-center gap-1.5 flex-wrap">
-                            <span className="truncate">{cleanDesc}</span>
+                            <span className="truncate">{cleanDesc || exp.category}</span>
                             {(exp.is_pending || exp.id < 0) && (
                               <span className="px-1 py-0.2 rounded bg-warning-500/20 text-warning-400 text-[9px] font-bold">
                                 Pending Sync
                               </span>
                             )}
                           </div>
+                          <div className="md:hidden text-[10px] text-surface-400 mt-0.5 truncate">
+                            {formatDate(exp.expense_date)} • {exp.category} • {isDrawer ? 'Petty Cash' : 'Bank'}
+                          </div>
                         </td>
-                        <td className="px-3 py-2">
+                        <td className="px-3 py-2 hidden md:table-cell">
                           {isDrawer ? (
                             <span className="px-2 py-0.5 rounded-lg bg-amber-500/15 text-amber-300 border border-amber-500/30 text-[10px] font-bold inline-flex items-center gap-1">
                               <svg className="w-3.5 h-3.5 text-emerald-400 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 9V7a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2m2 4h10a2 2 0 002-2v-6a2 2 0 00-2-2H9a2 2 0 00-2 2v6a2 2 0 002 2zm7-5a2 2 0 11-4 0 2 2 0 014 0z" /></svg> Cash Drawer (Petty Cash)
@@ -824,19 +895,23 @@ export function ExpensesPage() {
         />
       )}
 
-      {/* ── MODAL: DELETE CONFIRMATION ── */}
-      {deleteConfirm &&
-        createPortal(
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/70 backdrop-blur-xs animate-fade-in">
-            <div className="bg-surface-900 rounded-2xl p-5 sm:p-6 max-w-sm w-full border border-surface-800/40 shadow-2xl animate-scale-up">
-              <div className="flex items-center gap-2 mb-3">
-                <svg className="w-8 h-8 text-amber-400 mx-auto mb-2" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" /></svg>
-                <h3 className="text-base font-bold text-surface-100">Delete Expense?</h3>
+      {/* ── ANCHORED POPOVER: DELETE CONFIRMATION ── */}
+      <AnchoredPopover
+        isOpen={Boolean(deleteConfirm)}
+        onClose={() => setDeleteConfirm(null)}
+        width={320}
+        className="space-y-2.5"
+      >
+        {deleteConfirm && (
+          <>
+              <div className="flex items-center gap-2">
+                <svg className="w-5 h-5 text-amber-400 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" /></svg>
+                <h3 className="text-sm font-bold text-surface-100">Delete Expense?</h3>
               </div>
-              <p className="text-surface-300 text-xs mb-1">
+              <p className="text-surface-300 text-xs">
                 Are you sure you want to delete this expense record?
               </p>
-              <div className="p-2.5 rounded-xl bg-surface-950 border border-surface-800 my-3 space-y-1">
+              <div className="p-2 rounded-xl bg-surface-950 border border-surface-800 space-y-0.5">
                 <p className="text-xs font-bold text-surface-200">
                   {deleteConfirm.description.replace('[Petty Cash]', '').replace('[Bulsa]', '').trim()}
                 </p>
@@ -844,26 +919,25 @@ export function ExpensesPage() {
                   {formatCurrency(deleteConfirm.amount)} • {formatDate(deleteConfirm.expense_date)}
                 </p>
               </div>
-              <div className="flex gap-2">
+              <div className="flex gap-2 pt-1">
                 <button
                   type="button"
                   onClick={() => setDeleteConfirm(null)}
-                  className="flex-1 px-3 py-2 rounded-xl bg-surface-800 hover:bg-surface-700 text-surface-300 text-xs font-bold cursor-pointer border border-surface-800/40 transition-colors"
+                  className="flex-1 px-3 py-1.5 rounded-xl bg-surface-800 hover:bg-surface-700 text-surface-300 text-xs font-bold cursor-pointer border border-surface-800/40 transition-colors"
                 >
                   Cancel
                 </button>
                 <button
                   type="button"
                   onClick={handleDelete}
-                  className="flex-1 px-3 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold cursor-pointer transition-colors shadow-md active:scale-95"
+                  className="flex-1 px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold cursor-pointer transition-colors shadow-md active:scale-95"
                 >
                   Yes, Delete
                 </button>
               </div>
-            </div>
-          </div>,
-          document.body
+          </>
         )}
+      </AnchoredPopover>
     </div>
   );
 }
@@ -929,13 +1003,17 @@ function ExpenseFormModal({
     }
   }
 
-  return createPortal(
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/70 backdrop-blur-xs animate-fade-in">
-      <div className="bg-surface-900 rounded-2xl p-5 sm:p-6 max-w-md w-full border border-surface-800/40 shadow-2xl animate-scale-up max-h-[92vh] overflow-y-auto">
-        <div className="flex items-center justify-between mb-4">
+  return (
+    <AnchoredPopover
+      isOpen={true}
+      onClose={onClose}
+      width={460}
+      className="space-y-2.5"
+    >
+        <div className="flex items-center justify-between mb-3">
           <div className="flex items-center gap-2">
-            <svg className="w-5 h-5 text-rose-400" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 9V7a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2m2 4h10a2 2 0 002-2v-6a2 2 0 00-2-2H9a2 2 0 00-2 2v6a2 2 0 002 2zm7-5a2 2 0 11-4 0 2 2 0 014 0z" /></svg>
-            <h3 className="text-base font-bold text-surface-100">
+            <svg className="w-4 h-4 text-rose-400" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 9V7a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2m2 4h10a2 2 0 002-2v-6a2 2 0 00-2-2H9a2 2 0 00-2 2v6a2 2 0 002 2zm7-5a2 2 0 11-4 0 2 2 0 014 0z" /></svg>
+            <h3 className="text-sm font-bold text-surface-100">
               {expense ? 'Edit Expense' : 'Record New Expense'}
             </h3>
           </div>
@@ -944,7 +1022,7 @@ function ExpenseFormModal({
             onClick={onClose}
             className="w-7 h-7 rounded-full bg-surface-800 hover:bg-surface-700 text-surface-400 hover:text-white flex items-center justify-center text-xs transition-colors cursor-pointer"
           >
-              <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" /></svg>
+              <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" /></svg>
           </button>
         </div>
 
@@ -954,75 +1032,76 @@ function ExpenseFormModal({
           </div>
         )}
 
-        <form onSubmit={handleSubmit} className="space-y-3.5">
+        <form onSubmit={handleSubmit} className="space-y-2.5">
           {/* Fund Source Toggle */}
           <div>
-            <label className="block text-[11px] font-bold text-surface-400 uppercase tracking-wide mb-1">
+            <label className="block text-[10px] font-bold text-surface-400 uppercase tracking-wide mb-1">
               Source of Funds
             </label>
             <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
                 onClick={() => setIsFromDrawer(true)}
-                className={`py-2 px-3 rounded-xl border text-xs font-bold transition-all flex flex-col items-center justify-center gap-0.5 cursor-pointer ${
+                className={`py-1.5 px-2.5 rounded-xl border text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
                   isFromDrawer
                     ? 'bg-amber-500/15 text-amber-300 border-amber-500/50 shadow-xs'
                     : 'bg-surface-950 text-surface-400 border-surface-800 hover:text-surface-200'
                 }`}
               >
-                <span className="flex items-center gap-1.5"><svg className="w-3.5 h-3.5 text-emerald-400 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 9V7a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2m2 4h10a2 2 0 002-2v-6a2 2 0 00-2-2H9a2 2 0 00-2 2v6a2 2 0 002 2zm7-5a2 2 0 11-4 0 2 2 0 014 0z" /></svg> Cash Drawer (Petty Cash)</span>
-                <span className="text-[9px] text-surface-500">Deducted from drawer</span>
+                <svg className="w-3.5 h-3.5 text-emerald-400 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 9V7a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2m2 4h10a2 2 0 002-2v-6a2 2 0 00-2-2H9a2 2 0 00-2 2v6a2 2 0 002 2zm7-5a2 2 0 11-4 0 2 2 0 014 0z" /></svg>
+                <span>Cash Drawer</span>
               </button>
               <button
                 type="button"
                 onClick={() => setIsFromDrawer(false)}
-                className={`py-2 px-3 rounded-xl border text-xs font-bold transition-all flex flex-col items-center justify-center gap-0.5 cursor-pointer ${
+                className={`py-1.5 px-2.5 rounded-xl border text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
                   !isFromDrawer
                     ? 'bg-sky-500/15 text-sky-300 border-sky-500/50 shadow-xs'
                     : 'bg-surface-950 text-surface-400 border-surface-800 hover:text-surface-200'
                 }`}
               >
-                <span className="flex items-center gap-1.5"><svg className="w-3.5 h-3.5 text-sky-400 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 10h18M7 15h1m4 0h1m-7 4h12a3 3 0 003-3V8a3 3 0 00-3-3H6a3 3 0 00-3 3v8a3 3 0 003 3z" /></svg> External / Bank</span>
-                <span className="text-[9px] text-surface-500">Non-drawer personal/bank</span>
+                <svg className="w-3.5 h-3.5 text-sky-400 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 10h18M7 15h1m4 0h1m-7 4h12a3 3 0 003-3V8a3 3 0 00-3-3H6a3 3 0 00-3 3v8a3 3 0 003 3z" /></svg>
+                <span>External / Bank</span>
               </button>
             </div>
           </div>
 
-          {/* Business Department */}
-          <div>
-            <label className="block text-[11px] font-bold text-surface-400 uppercase tracking-wide mb-1">
-              Negosyo / Business Department
-            </label>
-            <select
-              value={businessType}
-              onChange={e => setBusinessType(e.target.value)}
-              className="w-full px-3 py-2 rounded-xl bg-surface-950 border border-surface-800/40 text-surface-100 text-xs font-semibold focus:border-primary-500 focus:outline-none cursor-pointer"
-            >
-              <option value="all">All / General Store</option>
-              {getAllBusinessDepartments().map(d => (
-                <option key={d.id} value={d.id}>
-                  {d.icon} {d.label}
-                </option>
-              ))}
-            </select>
-          </div>
+          {/* Business Department & Category (2-col) */}
+          <div className="grid grid-cols-2 gap-2.5">
+            <div>
+              <label className="block text-[10px] font-bold text-surface-400 uppercase tracking-wide mb-1">
+                Business Dept
+              </label>
+              <select
+                value={businessType}
+                onChange={e => setBusinessType(e.target.value)}
+                className="w-full px-2.5 py-1.5 rounded-xl bg-surface-950 border border-surface-800/40 text-surface-100 text-xs font-semibold focus:border-primary-500 focus:outline-none cursor-pointer"
+              >
+                <option value="all">All / General Store</option>
+                {getAllBusinessDepartments().map(d => (
+                  <option key={d.id} value={d.id}>
+                    {d.label}
+                  </option>
+                ))}
+              </select>
+            </div>
 
-          {/* Category */}
-          <div>
-            <label className="block text-[11px] font-bold text-surface-400 uppercase tracking-wide mb-1">
-              Category
-            </label>
-            <select
-              value={category}
-              onChange={e => setCategory(e.target.value)}
-              className="w-full px-3 py-2 rounded-xl bg-surface-950 border border-surface-800/40 text-surface-100 text-xs font-semibold focus:border-primary-500 focus:outline-none cursor-pointer"
-            >
-              {expenseCategories.map(c => (
-                <option key={c} value={c}>
-                  {c}
-                </option>
-              ))}
-            </select>
+            <div>
+              <label className="block text-[10px] font-bold text-surface-400 uppercase tracking-wide mb-1">
+                Category
+              </label>
+              <select
+                value={category}
+                onChange={e => setCategory(e.target.value)}
+                className="w-full px-2.5 py-1.5 rounded-xl bg-surface-950 border border-surface-800/40 text-surface-100 text-xs font-semibold focus:border-primary-500 focus:outline-none cursor-pointer"
+              >
+                {expenseCategories.map(c => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
+            </div>
           </div>
 
           {/* Description */}
@@ -1093,8 +1172,6 @@ function ExpenseFormModal({
             </button>
           </div>
         </form>
-      </div>
-    </div>,
-    document.body
+    </AnchoredPopover>
   );
 }

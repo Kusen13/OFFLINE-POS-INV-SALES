@@ -49,7 +49,13 @@
 
   /* Font families */
   --font-sans: 'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif;
+  --font-display: 'Plus Jakarta Sans', 'Inter', system-ui, -apple-system, sans-serif;
   --font-mono: 'JetBrains Mono', 'Fira Code', ui-monospace, monospace;
+}
+
+h1, h2, h3, .font-display {
+  font-family: var(--font-display);
+  letter-spacing: -0.015em;
 }
 
 /* ============================================================
@@ -190,11 +196,11 @@ body {
 }
 
 /* ============================================================
-   Touch-friendly controls
+   Touch-friendly controls (explicit opt-in so compact h-7/h-8 toolbars stay crisp)
    ============================================================ */
 
 @media (pointer: coarse) {
-  button, a, [role="button"] {
+  .touch-target {
     min-height: 44px;
     min-width: 44px;
   }
@@ -209,7 +215,7 @@ body {
 }
 
 .safe-area-top {
-  padding-top: env(safe-area-inset-top, 0px);
+  padding-top: calc(env(safe-area-inset-top, 0px) + 0.5rem);
 }
 
 /* ============================================================
@@ -409,6 +415,50 @@ textarea.form-input {
     -webkit-print-color-adjust: exact !important;
     print-color-adjust: exact !important;
   }
+
+  /* ==========================================
+     A4 / Letter Financial & Accounting Report
+     ========================================== */
+  #printable-report,
+  #printable-report * {
+    visibility: visible !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  #printable-report {
+    display: block !important;
+    position: absolute !important;
+    left: 0 !important;
+    top: 0 !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    margin: 0 !important;
+    padding: 6mm !important;
+    background: white !important;
+    color: #111827 !important;
+    box-shadow: none !important;
+    border: none !important;
+    font-family: 'Inter', system-ui, sans-serif !important;
+  }
+
+  #printable-report table {
+    width: 100% !important;
+    border-collapse: collapse !important;
+    font-size: 10px !important;
+  }
+
+  #printable-report th,
+  #printable-report td {
+    border-bottom: 1px solid #d1d5db !important;
+    padding: 4px 6px !important;
+    color: #111827 !important;
+  }
+
+  #printable-report tr {
+    page-break-inside: avoid !important;
+    break-inside: avoid !important;
+  }
 }
 
 /* ============================================================
@@ -431,4 +481,11 @@ input[type="number"] {
 input[type="number"],
 .tabular-nums {
   font-variant-numeric: tabular-nums;
+}
+
+/* ============================================================
+   Global Mobile & PWA Responsive UX Standards
+   ============================================================ */
+.overflow-x-auto {
+  -webkit-overflow-scrolling: touch;
 }

@@ -69,3 +69,12 @@ Layouts must be ultra-compact, high-density, professional, and clean—modeled a
 - Always wrap quantities with `safeQty(val, isWeight)`:
   - If stick/retail: displays clean integers (`16`, `5`, `0`).
   - If weight (kg): displays 3 decimals (`2.500`).
+
+---
+
+## 8. Rule 7: Mobile Toolbar Grouping & Top Navbar Alignment (Zero Dead Space)
+- **No Global `min-height: 44px` Override on Compact Controls**: Never apply a blanket `@media (pointer: coarse)` `min-height: 44px` rule to all `button`/`a` elements, as it breaks `h-6`/`h-7` toolbar pills and stretches the mobile top-navbar `Admin` button against the top edge.
+- **Row 1 (Title + Primary CTA Inline)**: On `< sm` mobile, place the page title on the left and the Primary CTA (`+ Add Product`, `+ New Customer`, `+ Record Expense`, etc.) on the right of the **same line** (`flex items-center justify-between`). Never orphan the title on its own line.
+- **Full-Width Segmented Tabs**: Scope/filter tab bars (`All / Products / Supplies`, `All / With Debt / Settled`, etc.) must use equal-width `grid` columns (`grid-cols-3`, `grid-cols-4`) or `flex-1` on `< sm` mobile so they span 100% width with zero trailing empty space.
+- **Single-Row Secondary Action Group**: Secondary tools (`Export`, `Import`, `Barcodes`, `Depts`) must be grouped into a single `grid-cols-4` / `flex` row (`h-7`, compact labels) on mobile rather than wrapping into two sparse rows with middle gaps.
+- **Top Navbar Vertical Centering**: All header items (`Menu`, `Title`, `Synced`, `Admin/Cashier`) must share `h-7` / `items-center` alignment with clean vertical breathing room (`py-2`).

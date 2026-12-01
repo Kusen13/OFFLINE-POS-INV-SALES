@@ -1,5 +1,7 @@
 import { useState } from 'react';
 import { formatCurrency } from '../../utils/currency';
+import { confirmAction } from '../../utils/uiFeedback';
+import { AnchoredPopover } from '../common/AnchoredPopover';
 import { useAuthStore } from '../../features/security/authStore';
 import { openRegisterShift, closeRegisterShift } from '../../db/staffRepository';
 import type { RegisterShift } from '../../types/staff';
@@ -68,7 +70,16 @@ export function ShiftModal({ isOpen, mode, onClose, onSuccess }: ShiftModalProps
   };
 
   // ── Submit Blind Count Handler ──
-  const handleSubmitCount = () => {
+  const handleSubmitCount = async () => {
+    if (calculatedCount <= 0) {
+      const ok = await confirmAction({
+        title: 'Submit ₱0.00 Cash Count?',
+        message: 'You entered ₱0.00 physical cash in the drawer. Are you sure you want to submit a zero count?',
+        confirmLabel: 'Submit ₱0.00',
+        variant: 'warning',
+      });
+      if (!ok) return;
+    }
     setHasSubmittedCount(true);
   };
 
@@ -106,8 +117,14 @@ export function ShiftModal({ isOpen, mode, onClose, onSuccess }: ShiftModalProps
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-xs animate-fade-in select-none">
-      <div className="bg-surface-900 border border-surface-700/80 rounded-3xl p-6 max-w-md w-full shadow-2xl flex flex-col max-h-[92dvh] overflow-y-auto">
+    <AnchoredPopover
+      isOpen={isOpen}
+      onClose={() => {
+        if (mode === 'CLOSE' && !hasSubmittedCount) onClose();
+      }}
+      width={400}
+      className="p-5 bg-surface-900 flex flex-col max-h-[84dvh] overflow-y-auto select-none"
+    >
         
         {/* Header */}
         <div className="flex items-center justify-between pb-3 border-b border-surface-800">
@@ -280,7 +297,6 @@ export function ShiftModal({ isOpen, mode, onClose, onSuccess }: ShiftModalProps
                 <button
                   type="button"
                   onClick={handleSubmitCount}
-                  disabled={calculatedCount <= 0 && !window.confirm('Submit zero (₱0.00) physical cash count?')}
                   className="w-full py-2.5 rounded-xl bg-primary-600 hover:bg-primary-500 text-white font-bold text-xs transition-colors cursor-pointer shadow-sm"
                 >
                   Submit Count & View Discrepancy
@@ -443,8 +459,7 @@ export function ShiftModal({ isOpen, mode, onClose, onSuccess }: ShiftModalProps
             )}
           </div>
         )}
-      </div>
-    </div>
+    </AnchoredPopover>
   );
 }
 

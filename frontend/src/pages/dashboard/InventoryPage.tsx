@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { createPortal } from 'react-dom';
+import { useSearchParams } from 'react-router-dom';
 import {
   getAllProducts,
   adjustProductStock,
@@ -22,6 +23,9 @@ import { calculateEquivalentWeight } from '../../utils/variantInventory';
 import { BusinessFilterRibbon } from '../../components/common/BusinessFilterRibbon';
 import { useAuthStore } from '../../features/security/authStore';
 import { StockTakeModal } from '../../components/inventory/StockTakeModal';
+import { InfoTooltip } from '../../components/common/InfoTooltip';
+import { showToast as showGlobalToast } from '../../utils/uiFeedback';
+import { AnchoredPopover } from '../../components/common/AnchoredPopover';
 
 export function InventoryPage() {
   const [products, setProducts] = useState<Product[]>([]);
@@ -37,8 +41,12 @@ export function InventoryPage() {
   const [supplierFilter, setSupplierFilter] = useState('');
   const [businessFilter, setBusinessFilter] = useState<BusinessType>('barbeque');
   const [categoryFilter, setCategoryFilter] = useState<number | null>(null);
+  const [searchParams] = useSearchParams();
   const [ricePackagingFilter, setRicePackagingFilter] = useState<RicePackagingFilter>('all');
-  const [statusFilter, setStatusFilter] = useState<'all' | 'low' | 'out' | 'healthy'>('all');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'low' | 'out' | 'healthy'>(() => {
+    const f = searchParams.get('filter');
+    return f === 'low' || f === 'out' || f === 'healthy' ? f : 'all';
+  });
   const [categories, setCategories] = useState<Category[]>([]);
   const [toast, setToast] = useState<string | null>(null);
   const [updatingId, setUpdatingId] = useState<number | null>(null);
@@ -46,6 +54,7 @@ export function InventoryPage() {
   // Modals
   const [showBatchStockIn, setShowBatchStockIn] = useState(false);
   const [showWasteModal, setShowWasteModal] = useState(false);
+  const [wasteAnchorEl, setWasteAnchorEl] = useState<HTMLElement | null>(null);
   const [showRepackModal, setShowRepackModal] = useState(false);
   const [showStockTakeModal, setShowStockTakeModal] = useState(false);
   const [selectedProductForAction, setSelectedProductForAction] = useState<Product | null>(null);
@@ -242,7 +251,7 @@ export function InventoryPage() {
   );
 
   return (
-    <div className="flex-1 min-h-0 flex flex-col space-y-1.5 sm:space-y-2 animate-fade-in pb-16 lg:pb-0 w-full">
+    <div className="flex-1 min-h-0 flex flex-col space-y-1.5 sm:space-y-2 animate-fade-in w-full">
       {/* Toast Notification */}
       {toast && (
         <div className="fixed top-4 right-4 z-[100] px-4 py-2.5 rounded-xl bg-surface-900 border border-emerald-500/50 text-emerald-300 text-xs sm:text-sm font-semibold shadow-2xl animate-fade-in flex items-center gap-2">
@@ -252,8 +261,8 @@ export function InventoryPage() {
       )}
 
       {/* ── ROW 1: Title + Inlined Status Pills + Action Buttons ── */}
-      <div className="flex-shrink-0 flex items-center justify-between gap-1.5 flex-wrap">
-        <div className="flex items-center gap-2 shrink-0">
+      <div className="flex-shrink-0 flex flex-col sm:flex-row sm:items-center justify-between gap-1.5">
+        <div className="flex items-center justify-between sm:justify-start gap-2 w-full sm:w-auto">
           <span className="text-sm font-bold text-surface-100 whitespace-nowrap shrink-0 flex items-center gap-1.5">
             <svg className="w-4 h-4 text-primary-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4" />
@@ -261,8 +270,21 @@ export function InventoryPage() {
             Inventory & Stock
           </span>
 
-          {/* Status Filter Pills */}
-          <div className="flex items-center bg-surface-900 border border-surface-800/60 rounded-lg p-0.5 shrink-0">
+          {/* Mobile Primary Stock-In CTA inline with Title */}
+          <button
+            type="button"
+            onClick={() => setShowBatchStockIn(true)}
+            className="sm:hidden h-7 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-semibold shadow-xs transition-all cursor-pointer whitespace-nowrap shrink-0 flex items-center gap-1"
+            title="Record new delivery stocks for catalog items"
+          >
+            <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
+            </svg>
+            <span>Stock-In</span>
+          </button>
+
+          {/* Desktop Status Filter Pills */}
+          <div className="hidden sm:flex items-center bg-surface-900 border border-surface-800/60 rounded-lg p-0.5 shrink-0">
             <button
               type="button"
               onClick={() => setStatusFilter('all')}
@@ -293,11 +315,42 @@ export function InventoryPage() {
           </div>
         </div>
 
-        <div className="flex items-center gap-1.5 shrink-0">
+        {/* Mobile Full-Width Status Filter Pills */}
+        <div className="grid grid-cols-3 sm:hidden items-center bg-surface-900 border border-surface-800/60 rounded-lg p-0.5 w-full gap-0.5">
+          <button
+            type="button"
+            onClick={() => setStatusFilter('all')}
+            className={`h-6 px-1.5 rounded text-[10px] font-bold transition-all cursor-pointer whitespace-nowrap text-center ${
+              statusFilter === 'all' ? 'bg-surface-700 text-white shadow-xs' : 'text-surface-400 hover:text-surface-200'
+            }`}
+          >
+            All ({products.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setStatusFilter('low')}
+            className={`h-6 px-1.5 rounded text-[10px] font-bold transition-all cursor-pointer whitespace-nowrap text-center ${
+              statusFilter === 'low' ? 'bg-amber-600 text-white shadow-xs' : 'text-surface-400 hover:text-surface-200'
+            }`}
+          >
+            Low ({lowStockProducts.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setStatusFilter('out')}
+            className={`h-6 px-1.5 rounded text-[10px] font-bold transition-all cursor-pointer whitespace-nowrap text-center ${
+              statusFilter === 'out' ? 'bg-rose-600 text-white shadow-xs' : 'text-surface-400 hover:text-surface-200'
+            }`}
+          >
+            Out ({products.filter(p => (p.current_stock ?? 0) === 0).length})
+          </button>
+        </div>
+
+        <div className="grid grid-cols-4 sm:flex sm:items-center gap-1 sm:gap-1.5 w-full sm:w-auto">
           <button
             type="button"
             onClick={() => setShowRepackModal(true)}
-            className="h-7 px-2.5 rounded-lg bg-surface-800 hover:bg-surface-750 text-surface-200 text-[11px] font-medium border border-surface-700 transition-colors cursor-pointer shadow-xs whitespace-nowrap shrink-0 flex items-center gap-1"
+            className="h-7 px-1.5 sm:px-2.5 rounded-lg bg-surface-800 hover:bg-surface-750 text-surface-200 text-[10px] sm:text-[11px] font-medium border border-surface-700 transition-colors cursor-pointer shadow-xs whitespace-nowrap flex items-center justify-center gap-1"
             title="Break down bulk sacks, boxes, or crates into retail portions"
           >
             <span>Repack</span>
@@ -305,11 +358,12 @@ export function InventoryPage() {
 
           <button
             type="button"
-            onClick={() => {
+            onClick={(e) => {
               setSelectedProductForAction(null);
+              setWasteAnchorEl(e.currentTarget);
               setShowWasteModal(true);
             }}
-            className="h-7 px-2.5 rounded-lg bg-rose-950/30 hover:bg-rose-900/40 text-rose-300 text-[11px] font-medium border border-rose-800/40 transition-colors cursor-pointer shadow-xs whitespace-nowrap shrink-0 flex items-center gap-1"
+            className="h-7 px-1.5 sm:px-2.5 rounded-lg bg-rose-950/30 hover:bg-rose-900/40 text-rose-300 text-[10px] sm:text-[11px] font-medium border border-rose-800/40 transition-colors cursor-pointer shadow-xs whitespace-nowrap flex items-center justify-center gap-1"
             title="Record damaged, expired, or spoiled inventory"
           >
             <span>Spoilage</span>
@@ -318,16 +372,16 @@ export function InventoryPage() {
           <button
             type="button"
             onClick={() => setShowStockTakeModal(true)}
-            className="h-7 px-2.5 rounded-lg bg-surface-800 hover:bg-surface-750 text-surface-200 text-[11px] font-medium border border-surface-700 transition-colors cursor-pointer shadow-xs whitespace-nowrap shrink-0 flex items-center gap-1"
+            className="h-7 px-1.5 sm:px-2.5 rounded-lg bg-surface-800 hover:bg-surface-750 text-surface-200 text-[10px] sm:text-[11px] font-medium border border-surface-700 transition-colors cursor-pointer shadow-xs whitespace-nowrap flex items-center justify-center gap-1"
             title="Perform physical count cycle audit and reconcile variances"
           >
-            <span>Stock Take</span>
+            <span className="sm:hidden">Audit</span><span className="hidden sm:inline">Stock Take</span>
           </button>
 
           <button
             type="button"
             onClick={() => setShowHistoryModal(true)}
-            className="h-7 px-2.5 rounded-lg bg-surface-800 hover:bg-surface-750 text-surface-300 text-[11px] font-medium border border-surface-700 transition-colors cursor-pointer shadow-xs whitespace-nowrap shrink-0 flex items-center gap-1"
+            className="h-7 px-1.5 sm:px-2.5 rounded-lg bg-surface-800 hover:bg-surface-750 text-surface-300 text-[10px] sm:text-[11px] font-medium border border-surface-700 transition-colors cursor-pointer shadow-xs whitespace-nowrap flex items-center justify-center gap-1"
             title="View complete audit log of all inventory movements"
           >
             <span>Logs</span>
@@ -336,13 +390,13 @@ export function InventoryPage() {
           <button
             type="button"
             onClick={() => setShowBatchStockIn(true)}
-            className="h-7 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-semibold shadow-xs transition-all cursor-pointer whitespace-nowrap shrink-0 flex items-center gap-1"
+            className="hidden sm:flex h-7 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-semibold shadow-xs transition-all cursor-pointer whitespace-nowrap shrink-0 items-center gap-1"
             title="Record new delivery stocks for catalog items"
           >
             <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
             </svg>
-            <span>+ Stock-In</span>
+            <span>Stock-In</span>
           </button>
         </div>
       </div>
@@ -358,8 +412,8 @@ export function InventoryPage() {
         }}
       />
 
-      {/* ── ROW 3: Single Unified Search, Category Dropdown & Inlined Metrics Bar ── */}
-      <div className="flex-shrink-0 flex items-center gap-1.5 flex-nowrap overflow-x-auto no-scrollbar">
+      {/* ── ROW 3: Responsive Search, Category Dropdown & Metrics (No clipping) ── */}
+      <div className="flex-shrink-0 flex items-center gap-1.5 flex-wrap">
         <div className="relative flex-1 min-w-[120px] max-w-xs">
           <svg className="absolute left-2 top-1/2 -translate-y-1/2 w-3 h-3 text-surface-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
@@ -444,7 +498,7 @@ export function InventoryPage() {
       </div>
 
       {/* Main Table Container */}
-      <div className="flex-1 min-h-0 bg-surface-800/50 rounded-xl border border-surface-700/50 flex flex-col overflow-hidden shadow-sm">
+      <div className="flex-1 min-h-[240px] sm:min-h-0 bg-surface-800/50 rounded-xl border border-surface-700/50 flex flex-col overflow-hidden shadow-sm">
         {filteredProducts.length === 0 ? (
           <div className="flex-1 flex flex-col items-center justify-center py-16 text-center text-surface-400">
             <div className="w-10 h-10 rounded-full bg-surface-800 text-surface-400 flex items-center justify-center mb-2">
@@ -459,25 +513,31 @@ export function InventoryPage() {
           </div>
         ) : (
           <div className="flex-1 min-h-0 overflow-y-auto overflow-x-auto">
-            <table className="w-full text-left border-collapse min-w-[700px] whitespace-nowrap">
+            <table className="w-full text-left border-collapse lg:min-w-[700px]">
               <thead className="sticky top-0 bg-surface-900 border-b border-surface-700/80 z-10 shadow-xs">
                 <tr>
-                  <th className="px-3.5 py-2.5 text-[11px] font-bold text-surface-400 uppercase whitespace-nowrap">
+                  <th className="px-2 sm:px-3.5 py-2.5 text-[11px] font-bold text-surface-400 uppercase whitespace-nowrap">
                     Product
+                  </th>
+                  <th className="px-3 py-2.5 text-[11px] font-bold text-surface-400 uppercase whitespace-nowrap hidden md:table-cell">
+                    SKU
                   </th>
                   <th className="px-3 py-2.5 text-[11px] font-bold text-surface-400 uppercase whitespace-nowrap hidden lg:table-cell">
                     Supplier
                   </th>
-                  <th className="px-3 py-2.5 text-[11px] font-bold text-surface-400 uppercase text-center whitespace-nowrap">
-                    Target Par
+                  <th className="px-3 py-2.5 text-[11px] font-bold text-surface-400 uppercase text-center whitespace-nowrap hidden sm:table-cell">
+                    <span className="inline-flex items-center gap-1 justify-center">
+                      Target Par
+                      <InfoTooltip text="Ideal na dami ng stock na dapat meron sa tindahan para hindi maubusan." />
+                    </span>
                   </th>
-                  <th className="px-3 py-2.5 text-[11px] font-bold text-surface-400 uppercase text-center whitespace-nowrap">
-                    Live Stock
+                  <th className="px-1.5 sm:px-3 py-2.5 text-[11px] font-bold text-surface-400 uppercase text-center whitespace-nowrap">
+                    Stock
                   </th>
-                  <th className="px-3 py-2.5 text-[11px] font-bold text-surface-400 uppercase text-center whitespace-nowrap">
+                  <th className="px-3 py-2.5 text-[11px] font-bold text-surface-400 uppercase text-center whitespace-nowrap hidden lg:table-cell">
                     Status
                   </th>
-                  <th className="px-3 py-2.5 text-[11px] font-bold text-surface-400 uppercase text-right whitespace-nowrap">
+                  <th className="px-2 sm:px-3 py-2.5 text-[11px] font-bold text-surface-400 uppercase text-right whitespace-nowrap">
                     Actions
                   </th>
                 </tr>
@@ -499,27 +559,42 @@ export function InventoryPage() {
                       }`}
                     >
                       {/* Name & SKU */}
-                      <td className="px-3.5 py-2.5 text-xs whitespace-nowrap">
-                        <div className="flex items-center gap-2.5">
+                      <td className="px-2 sm:px-3.5 py-2 sm:py-2.5 text-xs max-w-[115px] sm:max-w-none">
+                        <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0">
                           <ProductImage
                             src={p.image_path}
                             alt={p.name}
                             category={p.category_name}
-                            className="w-8 h-8 rounded-lg"
+                            className="hidden sm:block w-8 h-8 rounded-lg shrink-0"
                           />
-                          <div>
-                            <p className="font-bold text-surface-100 flex items-center gap-1.5">
-                              <span>{p.name}</span>
-                              <span className="text-[10px] font-normal text-surface-400">({unit})</span>
+                          <div className="min-w-0">
+                            <p className="font-bold text-surface-100 flex items-center gap-1 min-w-0">
+                              <span className="truncate">{p.name}</span>
+                              <span className="hidden sm:inline text-[10px] font-normal text-surface-400 shrink-0">({unit})</span>
                               {Boolean(p.sell_by_weight) && (
-                                <span className="text-[9px] px-1 py-0.5 rounded bg-sky-500/15 text-sky-400 border border-sky-500/30 font-bold">kg</span>
+                                <span className="text-[9px] px-1 py-0.5 rounded bg-sky-500/15 text-sky-400 border border-sky-500/30 font-bold shrink-0">kg</span>
                               )}
                             </p>
-                            <p className="text-[10px] font-mono text-surface-500 mt-0.5">
-                              {p.sku} • Cost: {formatCurrency(p.cost_price)}
+                            <p className="text-[10px] font-mono text-surface-500 mt-0.5 truncate">
+                              <span className="md:hidden">Par {par} • </span>Cost: {formatCurrency(p.cost_price)}
                             </p>
                           </div>
                         </div>
+                      </td>
+
+                      {/* Dedicated SKU Column */}
+                      <td className="px-3 py-2.5 text-xs whitespace-nowrap hidden md:table-cell">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            navigator.clipboard?.writeText(p.sku);
+                            showGlobalToast(`Copied SKU: ${p.sku}`, 'info');
+                          }}
+                          title="Click to copy SKU"
+                          className="px-2 py-0.5 rounded-md bg-surface-900 hover:bg-surface-800 border border-surface-700/70 font-mono text-[11px] font-semibold text-surface-200 cursor-pointer transition-colors"
+                        >
+                          {p.sku}
+                        </button>
                       </td>
 
                       {/* Supplier Badge */}
@@ -534,15 +609,15 @@ export function InventoryPage() {
                       </td>
 
                       {/* Target Par Stock */}
-                      <td className="px-3 py-2.5 text-center text-xs whitespace-nowrap">
+                      <td className="px-3 py-2.5 text-center text-xs whitespace-nowrap hidden sm:table-cell">
                         <span className="px-2 py-0.5 rounded bg-surface-800 text-surface-300 font-bold font-mono tabular-nums">
                           {(p as any).sell_by_weight || unit === 'kg' ? Number(par).toFixed(2) : par} {unit}
                         </span>
                       </td>
 
                       {/* Live Stock Counter & Quick Stepper */}
-                      <td className="px-3 py-2.5 text-center whitespace-nowrap">
-                        <div className="inline-flex items-center gap-1 bg-surface-900 p-0.5 rounded-xl border border-surface-700 shadow-inner">
+                      <td className="px-1 sm:px-3 py-2 sm:py-2.5 text-center whitespace-nowrap">
+                        <div className="inline-flex items-center gap-0.5 sm:gap-1 bg-surface-900 p-0.5 rounded-xl border border-surface-700 shadow-inner">
                           <button
                             type="button"
                             onClick={() => handleQuickDelta(p, -1)}
@@ -562,7 +637,7 @@ export function InventoryPage() {
                             onFocus={e => e.target.select()}
                             onClick={e => (e.target as HTMLInputElement).select()}
                             onChange={e => handleDirectStockChange(p, e.target.value)}
-                            className={`w-16 sm:w-20 text-center px-1 rounded-md bg-surface-800/80 text-xs font-black tabular-nums focus:outline-none focus:ring-1 focus:ring-primary-500/50 ${
+                            className={`w-10 sm:w-20 text-center px-0.5 sm:px-1 rounded-md bg-surface-800/80 text-xs font-black tabular-nums focus:outline-none focus:ring-1 focus:ring-primary-500/50 ${
                               isOut ? 'text-rose-400 font-extrabold' : isLow ? 'text-amber-300' : 'text-emerald-300'
                             }`}
                             title="Enter physical stock count"
@@ -581,7 +656,7 @@ export function InventoryPage() {
                       </td>
 
                       {/* Health Status Badge */}
-                      <td className="px-3 py-2.5 text-center whitespace-nowrap">
+                      <td className="px-3 py-2.5 text-center whitespace-nowrap hidden lg:table-cell">
                         {isOut ? (
                           <span className="px-2 py-0.5 rounded-full bg-rose-500/10 text-rose-400 border border-rose-500/20 text-[10px] font-medium inline-flex items-center gap-1.5">
                             <span className="w-1.5 h-1.5 rounded-full bg-rose-500" />
@@ -601,18 +676,19 @@ export function InventoryPage() {
                       </td>
 
                       {/* Row Action Buttons */}
-                      <td className="px-3 py-2.5 text-right whitespace-nowrap text-xs">
-                        <div className="flex items-center justify-end gap-1.5">
+                      <td className="px-1.5 sm:px-3 py-2 sm:py-2.5 text-right whitespace-nowrap text-xs">
+                        <div className="flex items-center justify-end gap-1">
                           <button
                             type="button"
-                            onClick={() => {
+                            onClick={(e) => {
                               setSelectedProductForAction(p);
+                              setWasteAnchorEl(e.currentTarget);
                               setShowWasteModal(true);
                             }}
-                            className="px-2 py-1 rounded-lg bg-rose-950/40 hover:bg-rose-900/50 text-rose-300 text-[11px] font-medium border border-rose-800/40 cursor-pointer transition-colors"
+                            className="px-1.5 sm:px-2 py-1 rounded-lg bg-rose-950/40 hover:bg-rose-900/50 text-rose-300 text-[10px] sm:text-[11px] font-medium border border-rose-800/40 cursor-pointer transition-colors"
                             title="Record damaged, expired, or spoiled stock"
                           >
-                            Spoilage
+                            <span className="sm:hidden">Spoil</span><span className="hidden sm:inline">Spoilage</span>
                           </button>
 
                           <button
@@ -621,10 +697,10 @@ export function InventoryPage() {
                               setSelectedProductForAction(p);
                               setShowBatchStockIn(true);
                             }}
-                            className="px-2 py-1 rounded-lg bg-emerald-950/40 hover:bg-emerald-900/50 text-emerald-300 text-[11px] font-medium border border-emerald-800/40 cursor-pointer transition-colors"
+                            className="px-1.5 sm:px-2 py-1 rounded-lg bg-emerald-950/40 hover:bg-emerald-900/50 text-emerald-300 text-[10px] sm:text-[11px] font-medium border border-emerald-800/40 cursor-pointer transition-colors"
                             title="Log new delivery stock-in"
                           >
-                            Stock-In
+                            <span className="sm:hidden">+In</span><span className="hidden sm:inline">Stock-In</span>
                           </button>
                         </div>
                       </td>
@@ -657,11 +733,12 @@ export function InventoryPage() {
         document.body
       )}
 
-      {/* ── Spoilage / Wastage Modal ────────────────────────── */}
-      {showWasteModal && createPortal(
+      {/* ── Spoilage / Wastage Anchored Popover ────────────────── */}
+      {showWasteModal && (
         <SpoilageModal
           products={products}
           preselectedProduct={selectedProductForAction}
+          anchorEl={wasteAnchorEl}
           onSuccess={async () => {
             await reload();
             setShowWasteModal(false);
@@ -672,8 +749,7 @@ export function InventoryPage() {
             setShowWasteModal(false);
             setSelectedProductForAction(null);
           }}
-        />,
-        document.body
+        />
       )}
 
       {/* ── Movement History Logs Modal ──────────────────────── */}
@@ -760,7 +836,7 @@ function BatchStockInModal({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (totalAddedUnits <= 0) {
-      alert('Please enter quantity to stock in.');
+      showGlobalToast('Please enter quantity to stock in.', 'warning');
       return;
     }
 
@@ -796,15 +872,19 @@ function BatchStockInModal({
       await onSuccess();
     } catch (err) {
       console.error('Batch stock-in failed:', err);
-      alert('Nagka-problema sa pag-save ng stock in.');
+      showGlobalToast('Nagka-problema sa pag-save ng stock in.', 'error');
     } finally {
       setSaving(false);
     }
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/60 backdrop-blur-sm">
-      <div className="bg-surface-850 rounded-2xl p-4 sm:p-6 max-w-lg w-full border border-surface-700 shadow-2xl animate-fade-in max-h-[90dvh] flex flex-col">
+    <AnchoredPopover
+      isOpen={true}
+      onClose={onClose}
+      width={460}
+      className="bg-surface-850 p-4 max-h-[82dvh] flex flex-col"
+    >
         <div className="flex items-center justify-between pb-3 border-b border-surface-700/60">
           <div>
             <h3 className="text-base sm:text-lg font-black text-surface-100 flex items-center gap-1.5">
@@ -871,7 +951,7 @@ function BatchStockInModal({
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-1.5 shrink-0">
+                    <div className="flex items-center gap-1.5 flex-wrap w-full sm:w-auto">
                       <span className="text-xs text-surface-400">+</span>
                       <input
                         type="number"
@@ -919,8 +999,7 @@ function BatchStockInModal({
             </div>
           </div>
         </form>
-      </div>
-    </div>
+    </AnchoredPopover>
   );
 }
 
@@ -930,11 +1009,13 @@ function BatchStockInModal({
 function SpoilageModal({
   products,
   preselectedProduct,
+  anchorEl,
   onSuccess,
   onClose,
 }: {
   products: Product[];
   preselectedProduct: Product | null;
+  anchorEl: HTMLElement | null;
   onSuccess: () => Promise<void>;
   onClose: () => void;
 }) {
@@ -974,26 +1055,31 @@ function SpoilageModal({
       await onSuccess();
     } catch (err) {
       console.error('Spoilage log error:', err);
-      alert('Failed to record spoilage.');
+      showGlobalToast('Failed to record spoilage.', 'error');
     } finally {
       setSaving(false);
     }
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/70 backdrop-blur-sm animate-fade-in">
-      <div className="bg-surface-850 rounded-2xl p-5 max-w-md w-full border border-surface-700 shadow-2xl animate-scale-up space-y-4">
-        <div className="flex items-center justify-between pb-3 border-b border-surface-750">
+    <AnchoredPopover
+      isOpen={true}
+      anchorEl={anchorEl}
+      onClose={onClose}
+      width={360}
+      className="bg-surface-850 space-y-3"
+    >
+        <div className="flex items-center justify-between pb-2.5 border-b border-surface-750">
           <div>
-            <h3 className="text-base font-black text-rose-300 flex items-center gap-1.5">
+            <h3 className="text-sm font-black text-rose-300 flex items-center gap-1.5">
               <svg className="w-4 h-4 text-amber-400" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" /></svg>
               <span>Record Spoilage / Wastage</span>
             </h3>
-            <p className="text-[11px] text-surface-400 mt-0.5">
-              Deducts stock immediately and audits in daily shrinkage reports
+            <p className="text-[10px] text-surface-400 mt-0.5">
+              Deducts stock immediately for daily shrinkage audit
             </p>
           </div>
-          <button onClick={onClose} className="p-1 rounded-lg text-surface-400 hover:text-white cursor-pointer">
+          <button type="button" onClick={onClose} className="p-1 rounded-lg text-surface-400 hover:text-white cursor-pointer">
             <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" /></svg>
           </button>
         </div>
@@ -1115,8 +1201,7 @@ function SpoilageModal({
             </button>
           </div>
         </form>
-      </div>
-    </div>
+    </AnchoredPopover>
   );
 }
 
@@ -1131,8 +1216,12 @@ function MovementLogsModal({
   onClose: () => void;
 }) {
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/60 backdrop-blur-sm">
-      <div className="bg-surface-850 rounded-2xl p-5 max-w-lg w-full border border-surface-700 shadow-2xl animate-fade-in max-h-[85dvh] flex flex-col">
+    <AnchoredPopover
+      isOpen={true}
+      onClose={onClose}
+      width={460}
+      className="bg-surface-850 p-4 max-h-[80dvh] flex flex-col"
+    >
         <div className="flex items-center justify-between pb-3 border-b border-surface-700/60">
           <div>
             <h3 className="text-base font-bold text-surface-100 flex items-center gap-1.5">
@@ -1193,8 +1282,7 @@ function MovementLogsModal({
             Isara
           </button>
         </div>
-      </div>
-    </div>
+    </AnchoredPopover>
   );
 }
 
@@ -1239,11 +1327,11 @@ function RepackModal({
     e.preventDefault();
     if (!sourceProduct || !targetProduct) return;
     if (sourceProduct.id === targetProduct.id) {
-      alert('Source bulk item and retail target item must be different products!');
+      showGlobalToast('Source bulk item and retail target item must be different products!', 'warning');
       return;
     }
     if (bulkQtyToOpen <= 0 || yieldPerBulk <= 0) {
-      alert('Please enter a valid pack count and yield per pack.');
+      showGlobalToast('Please enter a valid pack count and yield per pack.', 'warning');
       return;
     }
 
@@ -1268,15 +1356,19 @@ function RepackModal({
       onSuccess(`Successfully converted ${bulkQtyToOpen} ${sourceUnit}! (+${totalYield} ${targetUnit} added to ${targetProduct.name})`);
     } catch (err) {
       console.error('Failed to repack bulk:', err);
-      alert('Error processing bulk de-bundling.');
+      showGlobalToast('Error processing bulk de-bundling.', 'error');
     } finally {
       setSaving(false);
     }
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/60 backdrop-blur-sm">
-      <div className="bg-surface-850 rounded-2xl p-5 max-w-md w-full border border-surface-700 shadow-2xl animate-fade-in flex flex-col">
+    <AnchoredPopover
+      isOpen={true}
+      onClose={onClose}
+      width={460}
+      className="bg-surface-850 p-4 flex flex-col"
+    >
         <div className="flex items-center justify-between pb-3 border-b border-surface-700/60">
           <div>
             <h3 className="text-base font-bold text-surface-100 flex items-center gap-1.5">
@@ -1463,7 +1555,6 @@ function RepackModal({
             </button>
           </div>
         </form>
-      </div>
-    </div>
+    </AnchoredPopover>
   );
 }

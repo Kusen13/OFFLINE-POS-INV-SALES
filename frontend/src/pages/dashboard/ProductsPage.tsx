@@ -3,7 +3,6 @@
  */
 
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { createPortal } from 'react-dom';
 import { fetchProducts, fetchCategories, createProduct, updateProduct, deleteProduct } from '../../api/endpoints';
 import { getAllProducts, saveLocalProduct, deleteLocalProduct, getAllCategories, upsertProducts } from '../../db/productRepository';
 import { addPendingMutation, removeMutationByTempId } from '../../db/mutationRepository';
@@ -13,9 +12,12 @@ import { formatCurrency } from '../../utils/currency';
 import { getTodayStr, SYSTEM_START_DATE } from '../../utils/date';
 import { exportToCSV, formatProductsForCSV } from '../../utils/csv';
 import { CategoryIcon } from '../../components/common/CategoryIcon';
+import { ProductImage } from '../../components/common/ProductImage';
 import type { Product, Category, ProductFormData, ItemType, BusinessType, BusinessDepartment } from '../../types/product';
 import { getAllBusinessDepartments } from '../../utils/businessStorage';
 import { BusinessDepartmentModal } from '../../components/categories/BusinessDepartmentModal';
+import { showToast } from '../../utils/uiFeedback';
+import { AnchoredPopover } from '../../components/common/AnchoredPopover';
 import { BusinessFilterRibbon } from '../../components/common/BusinessFilterRibbon';
 import { getAllSuppliers } from '../../db/supplierRepository';
 import type { Supplier } from '../../types/supplier';
@@ -204,7 +206,7 @@ export function ProductsPage() {
     return () => clearTimeout(timer);
   }, [searchInput]);
 
-  async function handleSaveProduct(data: ProductFormData) {
+  async function handleSaveProduct(data: ProductFormData, keepOpen = false) {
     try {
       const fullData = {
         ...data,
@@ -333,8 +335,10 @@ export function ProductsPage() {
     } catch (err) {
       console.error('Save product error:', err);
     } finally {
-      setShowForm(false);
-      setEditingProduct(null);
+      if (!keepOpen) {
+        setShowForm(false);
+        setEditingProduct(null);
+      }
       loadProducts();
     }
   }
@@ -362,7 +366,7 @@ export function ProductsPage() {
       }
       useSyncStore.getState().refreshCounts();
     } catch (err) {
-      alert(err instanceof Error ? err.message : 'Delete failed');
+      showToast(err instanceof Error ? err.message : 'Delete failed', 'error');
     } finally {
       setDeleteConfirm(null);
       loadProducts();
@@ -386,19 +390,35 @@ export function ProductsPage() {
   }, [products]);
 
   return (
-    <div className="flex-1 min-h-0 flex flex-col space-y-2.5 sm:space-y-3.5 animate-fade-in pb-16 lg:pb-0">
+    <div className="flex-1 min-h-0 flex flex-col space-y-2 sm:space-y-3 animate-fade-in">
       {/* ── ROW 1: Standard Compact Page Header ── */}
-      <div className="flex-shrink-0 flex items-center justify-between gap-2 flex-wrap sm:flex-nowrap">
-        <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+      <div className="flex-shrink-0 flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 sm:gap-2">
+        <div className="flex items-center justify-between sm:justify-start gap-2 sm:gap-3 min-w-0 w-full sm:w-auto">
           <h1 className="text-sm sm:text-base font-extrabold text-surface-100 tracking-tight flex items-center gap-1.5 whitespace-nowrap">
-            <svg className="w-4 h-4 text-primary-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <svg className="w-4 h-4 text-primary-400 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M7 7h.01M7 3h5c.512 0 1.024.195 1.414.586l7 7a2 2 0 010 2.828l-7 7a2 2 0 01-2.828 0l-7-7A1.994 1.994 0 013 12V7a4 4 0 014-4z" />
             </svg>
             <span>Products & Supplies</span>
           </h1>
 
-          {/* Inlined Scope Tabs (All / Products / Supplies) */}
-          <div className="inline-flex items-center bg-surface-900/80 p-0.5 rounded-lg border border-surface-800/50 shrink-0">
+          {/* Mobile Primary CTA inline with Title (Zero Dead Space) */}
+          <button
+            type="button"
+            onClick={() => { setEditingProduct(null); setShowForm(true); }}
+            className={`sm:hidden h-7 px-2.5 rounded-lg text-white text-[11px] font-semibold transition-all shadow-xs flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer active:scale-95 ${
+              filters.item_type === 'supply'
+                ? 'bg-amber-600 hover:bg-amber-500 shadow-amber-600/20'
+                : 'bg-primary-600 hover:bg-primary-500 shadow-primary-600/20'
+            }`}
+          >
+            <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
+            </svg>
+            <span>Add {filters.item_type === 'supply' ? 'Supply' : 'Product'}</span>
+          </button>
+
+          {/* Desktop Scope Tabs inline with Title */}
+          <div className="hidden sm:inline-flex items-center bg-surface-900/80 p-0.5 rounded-lg border border-surface-800/50 shrink-0">
             {([
               { key: undefined, label: 'All', count: pagination.total },
               { key: 'product', label: 'Products', count: productCount },
@@ -427,17 +447,46 @@ export function ProductsPage() {
           </div>
         </div>
 
-        {/* Right Actions: Direct Enterprise Action Buttons + Primary Add CTA */}
-        <div className="flex items-center gap-1.5 shrink-0 ml-auto flex-wrap">
+        {/* Mobile Full-Width Scope Tabs */}
+        <div className="grid grid-cols-3 sm:hidden items-center bg-surface-900/80 p-0.5 rounded-lg border border-surface-800/50 w-full gap-0.5">
+          {([
+            { key: undefined, label: 'All', count: pagination.total },
+            { key: 'product', label: 'Products', count: productCount },
+            { key: 'supply', label: 'Supplies', count: supplyCount },
+          ] as { key: ItemType | undefined; label: string; count: number }[]).map(tab => {
+            const isActive = filters.item_type === tab.key;
+            return (
+              <button
+                key={tab.label}
+                type="button"
+                onClick={() => setFilters(f => ({ ...f, page: 1, item_type: tab.key }))}
+                className={`h-6 px-1.5 rounded text-[10px] font-bold transition-all cursor-pointer whitespace-nowrap text-center truncate ${
+                  isActive
+                    ? tab.key === 'supply'
+                      ? 'bg-amber-600 text-white shadow-xs'
+                      : tab.key === 'product'
+                      ? 'bg-primary-600 text-white shadow-xs'
+                      : 'bg-surface-700 text-white shadow-xs'
+                    : 'text-surface-400 hover:text-surface-200'
+                }`}
+              >
+                {tab.label} ({tab.count})
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Right Actions: Grouped Single-Row Enterprise Action Buttons + Desktop Primary Add CTA */}
+        <div className="grid grid-cols-4 sm:flex sm:items-center gap-1 sm:gap-1.5 w-full sm:w-auto sm:ml-auto">
           {/* Export CSV */}
           {products.length > 0 && (
             <button
               type="button"
               onClick={() => exportToCSV(formatProductsForCSV(products), `products_export_${getTodayStr()}`)}
-              className="h-7 px-2.5 rounded-lg bg-surface-850 hover:bg-surface-800 text-surface-200 border border-surface-700/60 text-[11px] font-medium transition-colors flex items-center gap-1.5 shadow-xs cursor-pointer"
+              className="h-7 px-1.5 sm:px-2.5 rounded-lg bg-surface-850 hover:bg-surface-800 text-surface-200 border border-surface-700/60 text-[10px] sm:text-[11px] font-medium transition-colors flex items-center justify-center gap-1 shadow-xs cursor-pointer truncate"
               title="Export product catalog to CSV"
             >
-              <svg className="w-3.5 h-3.5 text-surface-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <svg className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-surface-400 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
               </svg>
               <span>Export</span>
@@ -448,10 +497,10 @@ export function ProductsPage() {
           <button
             type="button"
             onClick={() => setShowImportModal(true)}
-            className="h-7 px-2.5 rounded-lg bg-surface-850 hover:bg-surface-800 text-surface-200 border border-surface-700/60 text-[11px] font-medium transition-colors flex items-center gap-1.5 shadow-xs cursor-pointer"
+            className="h-7 px-1.5 sm:px-2.5 rounded-lg bg-surface-850 hover:bg-surface-800 text-surface-200 border border-surface-700/60 text-[10px] sm:text-[11px] font-medium transition-colors flex items-center justify-center gap-1 shadow-xs cursor-pointer truncate"
             title="Import products from Excel file (batch upload)"
           >
-            <svg className="w-3.5 h-3.5 text-surface-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <svg className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-surface-400 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l4-4m0 0l4 4m-4-4v12" />
             </svg>
             <span>Import</span>
@@ -461,10 +510,10 @@ export function ProductsPage() {
           <button
             type="button"
             onClick={() => setShowBarcodeModal(true)}
-            className="h-7 px-2.5 rounded-lg bg-surface-850 hover:bg-surface-800 text-surface-200 border border-surface-700/60 text-[11px] font-medium transition-colors flex items-center gap-1.5 shadow-xs cursor-pointer"
+            className="h-7 px-1.5 sm:px-2.5 rounded-lg bg-surface-850 hover:bg-surface-800 text-surface-200 border border-surface-700/60 text-[10px] sm:text-[11px] font-medium transition-colors flex items-center justify-center gap-1 shadow-xs cursor-pointer truncate"
             title="Print barcode labels & price shelf tags"
           >
-            <svg className="w-3.5 h-3.5 text-surface-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <svg className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-surface-400 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v1m6 11h2m-6 0h-2v4m0-11v3m0 0h.01M12 12h4.01M16 20h4M4 12h4m12 0h.01M5 8h2a1 1 0 001-1V5a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1zm12 0h2a1 1 0 001-1V5a1 1 0 00-1-1h-2a1 1 0 00-1 1v2a1 1 0 001 1zM5 20h2a1 1 0 001-1v-2a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1z" />
             </svg>
             <span>Barcodes</span>
@@ -474,20 +523,20 @@ export function ProductsPage() {
           <button
             type="button"
             onClick={() => setShowDeptModal(true)}
-            className="h-7 px-2.5 rounded-lg bg-surface-850 hover:bg-surface-800 text-surface-200 border border-surface-700/60 text-[11px] font-medium transition-colors flex items-center gap-1.5 shadow-xs cursor-pointer"
+            className="h-7 px-1.5 sm:px-2.5 rounded-lg bg-surface-850 hover:bg-surface-800 text-surface-200 border border-surface-700/60 text-[10px] sm:text-[11px] font-medium transition-colors flex items-center justify-center gap-1 shadow-xs cursor-pointer truncate"
             title="Manage business departments & department rules"
           >
-            <svg className="w-3.5 h-3.5 text-surface-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <svg className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-surface-400 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" />
             </svg>
-            <span>Departments</span>
+            <span className="sm:hidden">Depts</span><span className="hidden sm:inline">Departments</span>
           </button>
 
-          {/* Primary CTA Button */}
+          {/* Desktop Primary CTA Button */}
           <button
             type="button"
             onClick={() => { setEditingProduct(null); setShowForm(true); }}
-            className={`h-7 px-3 rounded-lg text-white text-[11px] font-semibold transition-all shadow-xs flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer active:scale-95 ${
+            className={`hidden sm:flex h-7 px-3 rounded-lg text-white text-[11px] font-semibold transition-all shadow-xs items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer active:scale-95 ${
               filters.item_type === 'supply'
                 ? 'bg-amber-600 hover:bg-amber-500 shadow-amber-600/20'
                 : 'bg-primary-600 hover:bg-primary-500 shadow-primary-600/20'
@@ -514,33 +563,37 @@ export function ProductsPage() {
         />
       </div>
 
-      {/* ── ROW 3: Single Unified Search, Filter Dropdowns & Inlined Metrics Bar ── */}
-      <div className="flex-shrink-0 flex items-center gap-1.5 flex-nowrap overflow-x-auto no-scrollbar">
-        {/* Search input */}
-        <div className="relative flex-1 min-w-[130px] max-w-xs">
-          <svg className="absolute left-2 top-1/2 -translate-y-1/2 w-3 h-3 text-surface-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
-          </svg>
-          <input
-            type="text"
-            placeholder={filters.item_type === 'supply' ? 'Search supplies...' : 'Search products...'}
-            value={searchInput}
-            onChange={e => setSearchInput(e.target.value)}
-            className="w-full h-7 pl-7 pr-3 text-[11px] rounded-lg bg-surface-900/80 border border-surface-800/50 text-surface-100 placeholder-surface-500 focus:outline-none focus:border-primary-500"
-          />
+      {/* ── ROW 3: Responsive Search, Filter Dropdowns & Slim 1-Line Metrics Bar ── */}
+      <div className="flex-shrink-0 flex flex-col sm:flex-row sm:items-center gap-1.5">
+        <div className="flex items-center gap-1.5 flex-1 min-w-0">
+          {/* Search input */}
+          <div className="relative flex-1 min-w-[110px] sm:max-w-xs">
+            <svg className="absolute left-2 top-1/2 -translate-y-1/2 w-3 h-3 text-surface-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+            </svg>
+            <input
+              type="text"
+              placeholder={filters.item_type === 'supply' ? 'Search supplies...' : 'Search products...'}
+              value={searchInput}
+              onChange={e => setSearchInput(e.target.value)}
+              className="w-full h-7 pl-7 pr-3 text-[11px] rounded-lg bg-surface-900/80 border border-surface-800/50 text-surface-100 placeholder-surface-500 focus:outline-none focus:border-primary-500"
+            />
+          </div>
+
+          {/* Category Dropdown */}
+          <select
+            value={filters.category_id ?? ''}
+            onChange={e => setFilters(f => ({ ...f, page: 1, category_id: e.target.value ? Number(e.target.value) : undefined }))}
+            className="h-7 px-2 rounded-lg bg-surface-900 border border-surface-800/60 text-surface-200 text-[11px] font-semibold focus:outline-none focus:border-primary-500 cursor-pointer shrink-0 max-w-[135px] sm:max-w-[160px] truncate"
+          >
+            <option value="">All Categories ({activeDeptInfo?.label})</option>
+            {deptCategories.map(c => (
+              <option key={c.id} value={c.id}>{c.name} ({c.product_count ?? 0})</option>
+            ))}
+          </select>
         </div>
 
-        {/* Category Dropdown */}
-        <select
-          value={filters.category_id ?? ''}
-          onChange={e => setFilters(f => ({ ...f, page: 1, category_id: e.target.value ? Number(e.target.value) : undefined }))}
-          className="h-7 px-2 rounded-lg bg-surface-900 border border-surface-800/60 text-surface-200 text-[11px] font-semibold focus:outline-none focus:border-primary-500 cursor-pointer shrink-0 max-w-[140px] sm:max-w-[160px] truncate"
-        >
-          <option value="">All Categories ({activeDeptInfo?.label})</option>
-          {deptCategories.map(c => (
-            <option key={c.id} value={c.id}>{c.name} ({c.product_count ?? 0})</option>
-          ))}
-        </select>
+        <div className="flex items-center gap-1 flex-wrap">
 
         {/* Bigasan Rice Packaging Dropdown (if rice) */}
         {selectedDept === 'rice' && (
@@ -601,6 +654,7 @@ export function ProductsPage() {
             <span className="hidden md:inline">Cards</span>
           </button>
         </div>
+        </div>
       </div>
 
       {noticeMsg && (
@@ -632,7 +686,7 @@ export function ProductsPage() {
       )}
 
       {/* Products Table / Cards Main Container */}
-      <div className="flex-1 min-h-0 bg-surface-800/50 rounded-xl border border-surface-800/40 flex flex-col overflow-hidden shadow-sm">
+      <div className="flex-1 min-h-[240px] sm:min-h-0 bg-surface-800/50 rounded-xl border border-surface-800/40 flex flex-col overflow-hidden shadow-sm">
 
         {loading ? (
           <div className="flex-1 min-h-0 flex items-center justify-center py-16">
@@ -777,13 +831,14 @@ export function ProductsPage() {
                 <table className="w-full text-left border-collapse">
                   <thead className="sticky top-0 bg-surface-900 border-b border-surface-800/40 z-10 shadow-xs">
                     <tr>
-                      <th className="px-2.5 sm:px-3 py-2 text-[11px] font-bold text-surface-400 uppercase whitespace-nowrap">Product</th>
-                      <th className="px-2 sm:px-3 py-2 text-[11px] font-bold text-surface-400 uppercase text-right whitespace-nowrap">Price</th>
+                      <th className="px-2 sm:px-3 py-2 text-[11px] font-bold text-surface-400 uppercase whitespace-nowrap">Product</th>
+                      <th className="px-2 sm:px-3 py-2 text-[11px] font-bold text-surface-400 uppercase whitespace-nowrap hidden md:table-cell">SKU</th>
+                      <th className="px-1.5 sm:px-3 py-2 text-[11px] font-bold text-surface-400 uppercase text-right whitespace-nowrap">Price</th>
                       <th className="px-2 sm:px-3 py-2 text-[11px] font-bold text-surface-400 uppercase text-right whitespace-nowrap hidden sm:table-cell">Profit</th>
-                      <th className="px-2 sm:px-3 py-2 text-[11px] font-bold text-surface-400 uppercase text-right whitespace-nowrap">Stock / Par</th>
+                      <th className="px-1.5 sm:px-3 py-2 text-[11px] font-bold text-surface-400 uppercase text-right whitespace-nowrap">Stock</th>
                       <th className="px-2 sm:px-3 py-2 text-[11px] font-bold text-surface-400 uppercase text-center whitespace-nowrap hidden md:table-cell">Status</th>
                       <th className="px-2 sm:px-3 py-2 text-[11px] font-bold text-surface-400 uppercase whitespace-nowrap hidden lg:table-cell">Category</th>
-                      <th className="px-2 sm:px-3 py-2 text-[11px] font-bold text-surface-400 uppercase text-right whitespace-nowrap">Actions</th>
+                      <th className="px-1.5 sm:px-3 py-2 text-[11px] font-bold text-surface-400 uppercase text-right whitespace-nowrap">Actions</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-surface-700/30">
@@ -792,24 +847,14 @@ export function ProductsPage() {
                       const marginPct = Number(p.selling_price) > 0 ? ((unitProfit / Number(p.selling_price)) * 100).toFixed(0) : 0;
                       return (
                         <tr key={p.id} className="hover:bg-surface-700/20 transition-colors">
-                          <td className="px-2.5 sm:px-3 py-1.5 sm:py-2 text-xs">
-                            <div className="flex items-center gap-2">
-                              {p.image_path && isValidImageUrl(p.image_path) ? (
-                                <img
-                                  src={p.image_path}
-                                  alt={p.name}
-                                  referrerPolicy="no-referrer"
-                                  className="w-8 h-8 rounded-lg object-cover border border-surface-800/40 shrink-0"
-                                  onError={(e) => {
-                                    (e.currentTarget as HTMLElement).style.display = 'none';
-                                    const fallback = (e.currentTarget as HTMLElement).nextElementSibling;
-                                    if (fallback) (fallback as HTMLElement).classList.remove('hidden');
-                                  }}
-                                />
-                              ) : null}
-                              <div className={`w-8 h-8 rounded-lg bg-surface-800/80 border border-surface-800/40 flex items-center justify-center shrink-0 text-surface-400 ${p.image_path && isValidImageUrl(p.image_path) ? 'hidden' : ''}`}>
-                                <CategoryIcon name={p.category_name} className="w-4 h-4 text-surface-400" />
-                              </div>
+                          <td className="px-2 sm:px-3 py-1.5 sm:py-2 text-xs max-w-[125px] sm:max-w-none">
+                            <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
+                              <ProductImage
+                                src={p.image_path}
+                                alt={p.name}
+                                category={p.category_name}
+                                className="w-6 h-6 sm:w-8 sm:h-8 rounded-lg shrink-0"
+                              />
                               <div className="min-w-0">
                                 <div className="flex items-center gap-1.5">
                                   <p className="text-surface-100 font-medium truncate">{p.name}</p>
@@ -818,10 +863,10 @@ export function ProductsPage() {
                                   )}
                                 </div>
                                 <div className="flex items-center gap-1.5 mt-0.5 text-[10px] text-surface-500 flex-wrap">
-                                  <span className="font-mono">{p.sku}</span>
+                                  <span className="font-mono md:hidden">{p.sku}</span>
                                   {p.supplier_name && (
                                     <>
-                                      <span>•</span>
+                                      <span className="md:hidden">•</span>
                                       <span className="text-emerald-400 font-medium">{p.supplier_name}</span>
                                     </>
                                   )}
@@ -834,11 +879,31 @@ export function ProductsPage() {
                               </div>
                             </div>
                           </td>
+                          <td className="px-2 sm:px-3 py-2 text-xs whitespace-nowrap hidden md:table-cell">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                navigator.clipboard?.writeText(p.sku);
+                                showToast(`Copied SKU: ${p.sku}`, 'info');
+                              }}
+                              title="Click to copy SKU"
+                              className="px-2 py-0.5 rounded-md bg-surface-900 hover:bg-surface-800 border border-surface-700/70 font-mono text-[11px] font-semibold text-surface-200 cursor-pointer transition-colors"
+                            >
+                              {p.sku}
+                            </button>
+                          </td>
                           <td className="px-2 sm:px-3 py-2 text-right text-xs whitespace-nowrap font-mono">
                             {p.item_type === 'supply' ? (
                               <span className="text-amber-400/70 italic text-[10px] font-normal">—</span>
                             ) : (
-                              <span className="text-surface-100 font-bold text-sm">{formatCurrency(p.selling_price)}</span>
+                              <div>
+                                <span className="text-surface-100 font-bold text-sm">{formatCurrency(p.selling_price)}</span>
+                                {p.price_tiers && p.price_tiers.length > 0 && (
+                                  <span className="block text-[9px] text-emerald-400 font-semibold">
+                                    {p.price_tiers.length} price tier{p.price_tiers.length > 1 ? 's' : ''}
+                                  </span>
+                                )}
+                              </div>
                             )}
                           </td>
                           <td className="px-2 sm:px-3 py-2 text-right text-xs whitespace-nowrap hidden sm:table-cell font-mono">
@@ -929,7 +994,7 @@ export function ProductsPage() {
             </div>
 
             {/* Pinned Card Footer: Strictly Single-Line Non-Wrapping Pagination */}
-            <div className="flex-shrink-0 px-2.5 sm:px-3 py-1.5 sm:py-2 bg-surface-900/90 border-t border-surface-800/40 flex items-center justify-between flex-nowrap text-xs gap-2 shrink-0">
+            <div className="flex-shrink-0 px-2.5 sm:px-3 py-1.5 sm:py-2 bg-surface-900/90 border-t border-surface-800/40 flex items-center justify-between flex-wrap text-xs gap-2 shrink-0">
               <span className="text-[10px] sm:text-xs text-surface-400 font-medium whitespace-nowrap shrink-0">
                 {pagination.total === 0
                   ? '0 of 0'
@@ -1031,22 +1096,26 @@ export function ProductsPage() {
         />
       )}
 
-      {/* Delete confirmation modal */}
-      {deleteConfirm && createPortal(
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/60 backdrop-blur-sm">
-          <div className="bg-surface-800 rounded-2xl p-5 sm:p-6 max-w-sm w-full border border-surface-800/80 shadow-2xl animate-fade-in max-h-[90dvh] overflow-y-auto">
-            <h3 className="text-lg font-bold text-surface-100 mb-2">Delete Product?</h3>
-            <p className="text-surface-400 text-sm mb-6">
+      {/* Delete confirmation anchored popover */}
+      <AnchoredPopover
+        isOpen={Boolean(deleteConfirm)}
+        onClose={() => setDeleteConfirm(null)}
+        width={310}
+        className="space-y-3"
+      >
+        {deleteConfirm && (
+          <>
+            <h3 className="text-sm font-bold text-surface-100">Delete Product?</h3>
+            <p className="text-surface-400 text-xs">
               Are you sure you want to delete <strong className="text-surface-200">{deleteConfirm.name}</strong>? This action cannot be undone.
             </p>
-            <div className="flex gap-3">
-              <button onClick={() => setDeleteConfirm(null)} className="flex-1 px-4 py-2.5 rounded-xl bg-surface-700 text-surface-200 text-sm font-medium hover:bg-surface-600 transition-colors cursor-pointer">Cancel</button>
-              <button onClick={handleDelete} className="flex-1 px-4 py-2.5 rounded-xl bg-danger-600 text-white text-sm font-medium hover:bg-danger-500 transition-colors cursor-pointer">Delete</button>
+            <div className="flex gap-2 pt-1">
+              <button type="button" onClick={() => setDeleteConfirm(null)} className="flex-1 px-3 py-1.5 rounded-xl bg-surface-700 text-surface-200 text-xs font-medium hover:bg-surface-600 transition-colors cursor-pointer">Cancel</button>
+              <button type="button" onClick={handleDelete} className="flex-1 px-3 py-1.5 rounded-xl bg-danger-600 text-white text-xs font-medium hover:bg-danger-500 transition-colors cursor-pointer">Delete</button>
             </div>
-          </div>
-        </div>,
-        document.body
-      )}
+          </>
+        )}
+      </AnchoredPopover>
     </div>
   );
 }
@@ -1112,9 +1181,15 @@ function ProductFormModal({ product, categories, departments, existingProducts, 
   existingProducts: Product[];
   defaultDept?: BusinessType;
   getDeptOfCategory: (cat: Category) => BusinessType;
-  onSave: (data: ProductFormData) => Promise<void>;
+  onSave: (data: ProductFormData, keepOpen?: boolean) => Promise<void>;
   onClose: () => void;
 }) {
+  const [showAdvanced, setShowAdvanced] = useState(false);
+  const [hasVariants, setHasVariants] = useState(false);
+  const [variantRows, setVariantRows] = useState<Array<{ label: string; cost: string; price: string; stock: string }>>([
+    { label: '', cost: '', price: '', stock: '' },
+    { label: '', cost: '', price: '', stock: '' },
+  ]);
   const initialCategoryId = product?.category_id ?? (categories[0]?.id ?? 0);
   const initialSku = product?.sku || generateNextSku(initialCategoryId, categories, existingProducts);
   const initialDept = product?.business_type || defaultDept || 'barbeque';
@@ -1137,6 +1212,7 @@ function ProductFormModal({ product, categories, departments, existingProducts, 
     sell_by_weight: product?.sell_by_weight ?? (initialDept === 'rice' || initialDept === 'vegetables'),
     supplier_id: product?.supplier_id ?? '',
     supplier_name: product?.supplier_name ?? '',
+    price_tiers: product?.price_tiers ?? [],
     image_path: product?.image_path ?? null,
     is_active: product?.is_active ?? true,
   });
@@ -1159,7 +1235,7 @@ function ProductFormModal({ product, categories, departments, existingProducts, 
       setTimeout(() => setPasteNotice(null), 2500);
     } catch (err) {
       console.error('Failed to compress image:', err);
-      alert('Unable to process image. Please try another picture.');
+      showToast('Unable to process image. Please try another picture.', 'error');
     } finally {
       setImageLoading(false);
     }
@@ -1183,7 +1259,7 @@ function ProductFormModal({ product, categories, departments, existingProducts, 
         setPasteNotice('Image loaded from URL');
         setTimeout(() => setPasteNotice(null), 2500);
       } else {
-        alert('Unable to load image. Right click the image and select "Copy image", or save it to your computer first.');
+        showToast('Unable to load image. Right click the image and select "Copy image", or save it to your computer first.', 'warning');
       }
     } finally {
       setImageLoading(false);
@@ -1386,12 +1462,78 @@ function ProductFormModal({ product, categories, departments, existingProducts, 
     }));
   };
 
-  async function handleSubmit(e: React.FormEvent) {
-    e.preventDefault();
+  async function submitProduct(keepOpen: boolean) {
     if (!form.name.trim() || !form.sku.trim()) {
       setFormError('Product name and SKU are required.');
       return;
     }
+
+    if (!product && !isSupply && !isRice && hasVariants) {
+      const validRows = variantRows.filter(r => r.label.trim() && (parseFloat(r.price) || 0) > 0);
+      if (validRows.length === 0) {
+        setFormError('Please enter at least 1 variant with a Variant Name and Selling Price.');
+        return;
+      }
+
+      setSaving(true);
+      setFormError(null);
+      try {
+        const baseName = form.name.trim();
+        const usedSkus = new Set(existingProducts.map(p => (p.sku || '').toUpperCase()));
+        for (let i = 0; i < validRows.length; i++) {
+          const row = validRows[i];
+          let skuCandidate = generateNextSku(form.category_id, categories, [
+            ...existingProducts,
+            ...Array.from(usedSkus).map((s, idx) => ({ id: -1000 - idx, sku: s } as Product)),
+          ]);
+          usedSkus.add(skuCandidate.toUpperCase());
+
+          const costVal = parseFloat(row.cost) || 0;
+          const priceVal = parseFloat(row.price) || 0;
+          const stockVal = parseFloat(row.stock) || 0;
+          const isLast = i === validRows.length - 1;
+
+          await onSave(
+            {
+              ...form,
+              name: `${baseName} - ${row.label.trim()}`,
+              sku: skuCandidate,
+              cost_price: costVal,
+              selling_price: priceVal,
+              initial_stock: stockVal,
+              current_stock: stockVal,
+            },
+            keepOpen || !isLast
+          );
+        }
+        showToast(`Saved ${validRows.length} variants for "${baseName}"!`, 'success');
+        if (keepOpen) {
+          const nextSku = generateNextSku(form.category_id, categories, existingProducts);
+          setForm(f => ({
+            ...f,
+            name: '',
+            sku: nextSku,
+            description: '',
+            cost_price: 0,
+            selling_price: 0,
+            current_stock: 0,
+            initial_stock: 0,
+            image_path: null,
+          }));
+          setImagePreview(null);
+          setVariantRows([
+            { label: '', cost: '', price: '', stock: '' },
+            { label: '', cost: '', price: '', stock: '' },
+          ]);
+        }
+      } catch (err) {
+        setFormError(err instanceof Error ? err.message : 'Save failed');
+      } finally {
+        setSaving(false);
+      }
+      return;
+    }
+
     if (!isSupply && (form.selling_price ?? 0) <= 0) {
       setFormError('Selling price is required for Products. For internal supplies/ingredients, choose "Supply" type instead.');
       return;
@@ -1415,12 +1557,34 @@ function ProductFormModal({ product, categories, departments, existingProducts, 
     setSaving(true);
     setFormError(null);
     try {
-      await onSave({
-        ...form,
-        name: finalName,
-        initial_stock: form.initial_stock ?? form.current_stock ?? 0,
-        current_stock: form.current_stock ?? form.initial_stock ?? 0,
-      });
+      const stockVal = form.current_stock ?? form.initial_stock ?? 0;
+      await onSave(
+        {
+          ...form,
+          name: finalName,
+          initial_stock: product ? (form.initial_stock ?? stockVal) : stockVal,
+          current_stock: stockVal,
+        },
+        keepOpen
+      );
+      if (keepOpen) {
+        const nextSku = generateNextSku(form.category_id, categories, existingProducts);
+        setForm(f => ({
+          ...f,
+          name: '',
+          sku: nextSku,
+          description: '',
+          cost_price: 0,
+          selling_price: 0,
+          current_stock: 0,
+          initial_stock: 0,
+          image_path: null,
+        }));
+        setImagePreview(null);
+        setBundleCost('');
+        setBundleQty('');
+        showToast(`Saved "${finalName}"! Ready for next item.`, 'success');
+      }
     } catch (err) {
       setFormError(err instanceof Error ? err.message : 'Save failed');
     } finally {
@@ -1428,183 +1592,158 @@ function ProductFormModal({ product, categories, departments, existingProducts, 
     }
   }
 
-  return createPortal(
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/60 backdrop-blur-sm">
-      <div className="bg-surface-800 rounded-2xl p-5 sm:p-6 max-w-lg w-full border border-surface-800/80 shadow-2xl animate-fade-in max-h-[90dvh] overflow-y-auto">
-        <div className="flex items-center justify-between mb-4">
-          <h3 className="text-lg font-bold text-surface-100">{product ? 'Edit' : 'New'} {isSupply ? 'Supply / Item' : 'Product'}</h3>
-          <button onClick={onClose} className="p-1 rounded-lg text-surface-400 hover:text-surface-200 hover:bg-surface-700">
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    await submitProduct(false);
+  }
+
+  return (
+    <AnchoredPopover
+      isOpen={true}
+      onClose={() => {
+        if (!showCameraModal) onClose();
+      }}
+      width={showAdvanced ? 820 : 620}
+      className="bg-surface-800 p-4 max-h-[90dvh] overflow-y-auto"
+    >
+        <div className="flex items-center justify-between mb-3 pb-2.5 border-b border-surface-700/60">
+          <div className="flex items-center gap-3 flex-wrap">
+            <h3 className="text-base sm:text-lg font-bold text-surface-100">{product ? 'Edit' : 'New'} {isSupply ? 'Supply / Item' : 'Product'}</h3>
+            <div className="inline-flex rounded-xl bg-surface-900 p-0.5 border border-surface-700/70">
+              <button
+                type="button"
+                onClick={() => setForm(f => ({ ...f, item_type: 'product' }))}
+                className={`px-2.5 py-1 rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-all ${
+                  !isSupply ? 'bg-primary-600 text-white shadow-xs' : 'text-surface-400 hover:text-surface-200'
+                }`}
+              >
+                <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 3h2l.4 2M7 13h10l4-8H5.4M7 13L5.4 5M7 13l-2.293 2.293c-.63.63-.184 1.707.707 1.707H17m0 0a2 2 0 100 4 2 2 0 000-4zm-8 2a2 2 0 11-4 0 2 2 0 014 0z" />
+                </svg>
+                <span>Product (POS)</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setForm(f => ({ ...f, item_type: 'supply', selling_price: 0 }))}
+                className={`px-2.5 py-1 rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-all ${
+                  isSupply ? 'bg-amber-600 text-white shadow-xs' : 'text-surface-400 hover:text-surface-200'
+                }`}
+              >
+                <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4" />
+                </svg>
+                <span>Supply (Internal)</span>
+              </button>
+            </div>
+          </div>
+          <button type="button" onClick={onClose} className="p-1 rounded-lg text-surface-400 hover:text-surface-200 hover:bg-surface-700 cursor-pointer">
             <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" /></svg>
           </button>
         </div>
 
-        {/* ── Item Type Toggle ── */}
-        <div className="mb-4">
-          <p className="text-xs font-medium text-surface-400 mb-2">Type / Uri</p>
-          <div className="grid grid-cols-2 gap-2">
-            <button
-              type="button"
-              onClick={() => setForm(f => ({ ...f, item_type: 'product' }))}
-              className={`flex flex-col items-center gap-1 p-3 rounded-xl border-2 transition-all cursor-pointer ${
-                !isSupply
-                  ? 'border-primary-500 bg-primary-500/10 text-primary-300'
-                  : 'border-surface-800/80 bg-surface-900/40 text-surface-400 hover:border-surface-600'
-              }`}
-            >
-              <svg className="w-5 h-5 text-primary-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 3h2l.4 2M7 13h10l4-8H5.4M7 13L5.4 5M7 13l-2.293 2.293c-.63.63-.184 1.707.707 1.707H17m0 0a2 2 0 100 4 2 2 0 000-4zm-8 2a2 2 0 11-4 0 2 2 0 014 0z" />
-              </svg>
-              <span className="text-xs font-bold">Product</span>
-              <span className="text-[10px] text-center leading-tight opacity-70">Retail Product<br/>Sold in POS checkout</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setForm(f => ({ ...f, item_type: 'supply', selling_price: 0 }))}
-              className={`flex flex-col items-center gap-1 p-3 rounded-xl border-2 transition-all cursor-pointer ${
-                isSupply
-                  ? 'border-amber-500 bg-amber-500/10 text-amber-300'
-                  : 'border-surface-800/80 bg-surface-900/40 text-surface-400 hover:border-surface-600'
-              }`}
-            >
-              <svg className="w-5 h-5 text-amber-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4" />
-              </svg>
-              <span className="text-xs font-bold">Supply / Item</span>
-              <span className="text-[10px] text-center leading-tight opacity-70">Internal Supply<br/>Operational use only</span>
-            </button>
-          </div>
-          {isSupply && (
-            <p className="mt-2 text-[11px] text-amber-400/80 bg-amber-500/10 rounded-lg px-3 py-1.5 border border-amber-500/20 flex items-center gap-1.5">
-              <svg className="w-4 h-4 shrink-0 text-amber-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-              </svg>
-              <span><strong>Supply</strong> items do not appear on POS. They are reserved for tracking store ingredients and packaging materials.</span>
-            </p>
-          )}
-        </div>
-
-        {formError && (
-          <div className="mb-4 p-3 rounded-lg bg-danger-500/10 border border-danger-500/30 text-danger-500 text-sm">{formError}</div>
+        {isSupply && (
+          <p className="mb-3 text-[11px] text-amber-400/90 bg-amber-500/10 rounded-lg px-3 py-1.5 border border-amber-500/20 flex items-center gap-1.5">
+            <svg className="w-4 h-4 shrink-0 text-amber-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+            </svg>
+            <span><strong>Supply</strong> items do not appear on POS — reserved for ingredients and packaging materials.</span>
+          </p>
         )}
 
-        <form onSubmit={handleSubmit} className="space-y-4">
-          {/* ── Product Photo Uploader (Marites POS style with Drag & Drop + Paste + Real Live Camera) ── */}
-          <div
-            onDragOver={(e) => { e.preventDefault(); setIsDragging(true); }}
-            onDragLeave={() => setIsDragging(false)}
-            onDrop={(e) => {
-              e.preventDefault();
-              setIsDragging(false);
-              const file = e.dataTransfer.files?.[0];
-              if (file && file.type.startsWith('image/')) {
-                handleImageFile(file);
-                return;
-              }
-              const html = e.dataTransfer.getData('text/html');
-              if (html) {
-                const match = html.match(/<img[^>]+src=["']([^"']+)["']/i);
-                if (match && match[1]) {
-                  handleImageUrl(match[1]);
+        {formError && (
+          <div className="mb-3 p-2.5 rounded-lg bg-danger-500/10 border border-danger-500/30 text-danger-500 text-xs">{formError}</div>
+        )}
+
+        <form onSubmit={handleSubmit} className="space-y-3">
+          {/* ── MARITES-STYLE QUICK ADD: Photo + Name + Dept/Category ── */}
+          <div className="flex flex-col sm:flex-row gap-3 items-stretch">
+            {/* Compact Photo Box */}
+            <div
+              onDragOver={(e) => { e.preventDefault(); setIsDragging(true); }}
+              onDragLeave={() => setIsDragging(false)}
+              onDrop={(e) => {
+                e.preventDefault();
+                setIsDragging(false);
+                const file = e.dataTransfer.files?.[0];
+                if (file && file.type.startsWith('image/')) {
+                  handleImageFile(file);
                   return;
                 }
-              }
-              const uri = e.dataTransfer.getData('text/uri-list');
-              if (uri && (uri.startsWith('http://') || uri.startsWith('https://'))) {
-                handleImageUrl(uri);
-              }
-            }}
-            className={`p-3 rounded-2xl border transition-all flex items-center gap-3.5 ${
-              isDragging
-                ? 'bg-primary-500/15 border-primary-500 ring-2 ring-primary-500/30'
-                : 'bg-surface-900/60 border-surface-800/40'
-            }`}
-          >
-            {/* Clickable Image Box / Drop Target (Click opens file picker, Drag & Drop, Ctrl+V) */}
-            <div
-              onClick={() => fileInputRef.current?.click()}
-              className="relative w-20 h-20 rounded-xl bg-surface-800 border-2 border-dashed border-surface-600 hover:border-primary-500 flex items-center justify-center overflow-hidden shrink-0 group cursor-pointer shadow-inner transition-colors"
-              title="Click to select image or paste (Ctrl+V)"
+                const html = e.dataTransfer.getData('text/html');
+                if (html) {
+                  const match = html.match(/<img[^>]+src=["']([^"']+)["']/i);
+                  if (match && match[1]) {
+                    handleImageUrl(match[1]);
+                    return;
+                  }
+                }
+                const uri = e.dataTransfer.getData('text/uri-list');
+                if (uri && (uri.startsWith('http://') || uri.startsWith('https://'))) {
+                  handleImageUrl(uri);
+                }
+              }}
+              className={`flex flex-col items-center justify-center gap-1.5 p-2 rounded-xl border transition-all shrink-0 sm:w-32 ${
+                isDragging
+                  ? 'bg-primary-500/15 border-primary-500 border-dashed'
+                  : 'bg-surface-900/60 border-surface-800/60'
+              }`}
             >
-              {imageLoading ? (
-                <div className="w-6 h-6 border-2 border-primary-500/30 border-t-primary-500 rounded-full animate-spin" />
-              ) : imagePreview && isValidImageUrl(imagePreview) ? (
-                <>
-                  <img
-                    src={imagePreview}
-                    alt="Preview"
-                    referrerPolicy="no-referrer"
-                    className="w-full h-full object-cover transition-transform group-hover:scale-105"
-                    onError={() => {
-                      setImagePreview(null);
-                      setForm(f => ({ ...f, image_path: null }));
-                    }}
-                  />
-                  <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center text-white text-[10px] font-bold">
-                    Palitan
+              <div
+                onClick={() => fileInputRef.current?.click()}
+                className="relative w-16 h-16 rounded-xl bg-surface-800 border-2 border-dashed border-surface-600 hover:border-primary-500 flex items-center justify-center overflow-hidden group cursor-pointer transition-colors"
+                title="Click, drag image, or Ctrl+V paste"
+              >
+                {imageLoading ? (
+                  <div className="w-5 h-5 border-2 border-primary-500/30 border-t-primary-500 rounded-full animate-spin" />
+                ) : imagePreview && isValidImageUrl(imagePreview) ? (
+                  <>
+                    <img
+                      src={imagePreview}
+                      alt="Preview"
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-cover"
+                      onError={() => {
+                        setImagePreview(null);
+                        setForm(f => ({ ...f, image_path: null }));
+                      }}
+                    />
+                    <button
+                      type="button"
+                      onClick={handleRemoveImage}
+                      className="absolute top-0.5 right-0.5 w-4 h-4 rounded-full bg-black/80 hover:bg-rose-600 text-white flex items-center justify-center cursor-pointer"
+                      title="Remove picture"
+                    >
+                      <svg className="w-2.5 h-2.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M6 18L18 6M6 6l12 12" />
+                      </svg>
+                    </button>
+                  </>
+                ) : (
+                  <div className="flex flex-col items-center text-surface-400 group-hover:text-primary-400 text-center">
+                    <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
+                    </svg>
+                    <span className="text-[9px] font-bold mt-0.5">Photo / Paste</span>
                   </div>
-                  <button
-                    type="button"
-                    onClick={handleRemoveImage}
-                    className="absolute top-1 right-1 w-5 h-5 rounded-full bg-black/75 hover:bg-rose-600 text-white flex items-center justify-center cursor-pointer shadow-md transition-colors z-10"
-                    title="Remove picture"
-                  >
-                    <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M6 18L18 6M6 6l12 12" />
-                    </svg>
-                  </button>
-                </>
-              ) : (
-                <div className="flex flex-col items-center justify-center text-surface-400 group-hover:text-primary-400 p-1 text-center select-none">
-                  <svg className="w-6 h-6 text-surface-500 group-hover:text-primary-400 mb-1" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
-                  </svg>
-                  <span className="text-[9px] font-bold">Select / Paste</span>
-                </div>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowCameraModal(true)}
+                className="w-full py-1 px-2 rounded-lg bg-surface-800 hover:bg-primary-600 text-surface-300 hover:text-white text-[10px] font-semibold flex items-center justify-center gap-1 cursor-pointer transition-colors"
+                title="Open camera to capture product photo"
+              >
+                <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z" />
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 13a3 3 0 11-6 0 3 3 0 016 0z" />
+                </svg>
+                <span>Camera</span>
+              </button>
+              {pasteNotice && (
+                <span className="text-[9px] font-bold text-emerald-400 text-center leading-tight animate-fade-in">
+                  {pasteNotice}
+                </span>
               )}
-            </div>
-
-            {/* Instruction and Camera Action (No redundant file button!) */}
-            <div className="flex-1 min-w-0 space-y-1">
-              <div className="flex items-center justify-between">
-                <p className="text-xs font-bold text-surface-100">Product Image</p>
-                {pasteNotice && (
-                  <span className="text-[10px] font-bold text-emerald-400 animate-fade-in">{pasteNotice}</span>
-                )}
-              </div>
-              <p className="text-[11px] text-surface-400 leading-tight">
-                Click box, drag image, or <strong>Paste (Ctrl + V)</strong> from clipboard or browser Images.
-              </p>
-
-              {/* Only the Live Camera Action and Remove Image button */}
-              <div className="flex items-center gap-2 pt-1">
-                <button
-                  type="button"
-                  onClick={() => setShowCameraModal(true)}
-                  className="px-3 py-1.5 rounded-xl bg-primary-600 hover:bg-primary-500 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-all shadow-sm active:scale-95"
-                  title="Open camera to capture product photo"
-                >
-                  <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z" />
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 13a3 3 0 11-6 0 3 3 0 016 0z" />
-                  </svg>
-                  <span>Capture via Camera</span>
-                </button>
-
-                {imagePreview && (
-                  <button
-                    type="button"
-                    onClick={handleRemoveImage}
-                    className="px-2.5 py-1.5 rounded-xl bg-surface-800 hover:bg-rose-500/20 text-surface-400 hover:text-rose-400 border border-surface-800/80 text-xs font-semibold flex items-center gap-1 cursor-pointer transition-colors"
-                  >
-                    <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
-                    </svg>
-                    <span>Remove</span>
-                  </button>
-                )}
-              </div>
-
-              {/* Hidden file input for box click */}
               <input
                 ref={fileInputRef}
                 type="file"
@@ -1616,346 +1755,228 @@ function ProductFormModal({ product, categories, departments, existingProducts, 
                 className="hidden"
               />
             </div>
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
-            <FormField label="Product Name *">
-              <input
-                type="text"
-                value={form.name}
-                onChange={e => setForm(f => ({ ...f, name: e.target.value }))}
-                className="form-input"
-                placeholder={isRice ? "e.g., Buko Pandan (PREMIUM)" : isVegetables ? "e.g., Kamatis (Regular)" : "e.g., Pork BBQ (Large)"}
-                required
-              />
-            </FormField>
-            <FormField label="SKU * (Auto-generated)">
-              <div className="flex gap-1.5">
+
+            {/* Name, Dept, Category */}
+            <div className="flex-1 space-y-2.5">
+              <FormField label="Product Name *">
                 <input
                   type="text"
-                  value={form.sku}
-                  onChange={e => setForm(f => ({ ...f, sku: e.target.value.toUpperCase() }))}
-                  className="form-input flex-1 font-mono uppercase"
-                  placeholder="e.g., BBQ-00001"
+                  value={form.name}
+                  onChange={e => setForm(f => ({ ...f, name: e.target.value }))}
+                  className="form-input text-sm font-semibold"
+                  placeholder={isRice ? "e.g., Buko Pandan" : isVegetables ? "e.g., Kamatis" : "e.g., Pork BBQ, Pancit Canton..."}
+                  autoFocus
                   required
                 />
-                {!product && (
-                  <button
-                    type="button"
-                    onClick={() => setForm(f => ({ ...f, sku: generateNextSku(f.category_id, categories, existingProducts) }))}
-                    className="px-2.5 py-1.5 rounded-xl bg-surface-700 hover:bg-surface-600 text-surface-200 text-xs font-semibold transition-colors cursor-pointer shrink-0 flex items-center gap-1.5"
-                    title="Regenerate next SKU"
+              </FormField>
+
+              <div className="grid grid-cols-2 gap-2.5">
+                <FormField label="Business Department *">
+                  <select
+                    value={form.business_type || defaultDept || 'barbeque'}
+                    onChange={e => handleDeptChange(e.target.value)}
+                    className="form-input text-xs font-bold text-primary-300"
                   >
-                    <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
-                    </svg>
-                    <span>Auto</span>
-                  </button>
-                )}
-              </div>
-            </FormField>
-          </div>
-
-          {/* ── 2-Level Cascading Selector: Business Department -> Category ── */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4 p-3 rounded-xl bg-surface-900/60 border border-surface-800/40">
-            <FormField label="Business Department / Line *">
-              <select
-                value={form.business_type || defaultDept || 'barbeque'}
-                onChange={e => handleDeptChange(e.target.value)}
-                className="form-input font-bold text-primary-300"
-              >
-                {departments.map(d => (
-                  <option key={d.id} value={d.id}>
-                    {d.label}
-                  </option>
-                ))}
-              </select>
-            </FormField>
-
-            <FormField label="Category *">
-              <select
-                value={form.category_id}
-                onChange={e => {
-                  const newCatId = Number(e.target.value);
-                  setForm(f => {
-                    const newSku = !product ? generateNextSku(newCatId, categories, existingProducts) : f.sku;
-                    return { ...f, category_id: newCatId, sku: newSku };
-                  });
-                }}
-                className="form-input font-medium"
-              >
-                {categories.filter(c => getDeptOfCategory(c) === (form.business_type || defaultDept || 'barbeque')).length === 0 ? (
-                  <option value={0}>— No categories in this department —</option>
-                ) : (
-                  categories
-                    .filter(c => getDeptOfCategory(c) === (form.business_type || defaultDept || 'barbeque'))
-                    .map(c => (
-                      <option key={c.id} value={c.id}>
-                        {c.name}
+                    {departments.map(d => (
+                      <option key={d.id} value={d.id}>
+                        {d.label}
                       </option>
-                    ))
-                )}
-              </select>
-            </FormField>
+                    ))}
+                  </select>
+                </FormField>
+
+                <FormField label="Category *">
+                  <select
+                    value={form.category_id}
+                    onChange={e => {
+                      const newCatId = Number(e.target.value);
+                      setForm(f => {
+                        const newSku = !product ? generateNextSku(newCatId, categories, existingProducts) : f.sku;
+                        return { ...f, category_id: newCatId, sku: newSku };
+                      });
+                    }}
+                    className="form-input text-xs font-medium"
+                  >
+                    {categories.filter(c => getDeptOfCategory(c) === (form.business_type || defaultDept || 'barbeque')).length === 0 ? (
+                      <option value={0}>— No categories —</option>
+                    ) : (
+                      categories
+                        .filter(c => getDeptOfCategory(c) === (form.business_type || defaultDept || 'barbeque'))
+                        .map(c => (
+                          <option key={c.id} value={c.id}>
+                            {c.name}
+                          </option>
+                        ))
+                    )}
+                  </select>
+                </FormField>
+              </div>
+            </div>
           </div>
 
-          {/* Supplier Assignment Dropdown */}
-          <FormField label="Supplier (Pinagkukunan / Bagsakan)">
-            <select
-              value={form.supplier_id ?? ''}
-              onChange={e => {
-                const sid = e.target.value;
-                const sup = suppliers.find(s => s.id === sid);
-                setForm(f => ({ ...f, supplier_id: sid, supplier_name: sup?.name ?? '' }));
-              }}
-              className="form-input"
-            >
-              <option value="">— No supplier / In-house produced —</option>
-              {suppliers.map(s => (
-                <option key={s.id} value={s.id}>{s.name}</option>
-              ))}
-            </select>
-            {form.supplier_name && (
-              <p className="text-[11px] text-emerald-400 mt-1 flex items-center gap-1.5 font-medium">
-                <svg className="w-3.5 h-3.5 text-emerald-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
-                </svg>
-                <span>Supplier: {form.supplier_name}</span>
-              </p>
-            )}
-          </FormField>
-
-          {/* ===================================================================== */}
-          {/* BIGASAN BUSINESS SPECIFIC SECTION: Radio Button (per kilo, 5kg, 25kg) */}
-          {/* ===================================================================== */}
+          {/* ── Bigasan Mode Selector (if Rice dept) ── */}
           {isRice && (
-            <div className="p-3.5 rounded-xl bg-yellow-500/10 border border-yellow-500/30 space-y-3">
+            <div className="p-2.5 rounded-xl bg-yellow-500/10 border border-yellow-500/30 space-y-2">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-yellow-300 uppercase tracking-wider flex items-center gap-1.5">
-                  <CategoryIcon name="rice" className="w-4 h-4 text-yellow-400" />
-                  <span>Rice Packaging Type (Select):</span>
+                <span className="text-[11px] font-bold text-yellow-300 uppercase tracking-wider flex items-center gap-1.5">
+                  <CategoryIcon name="rice" className="w-3.5 h-3.5 text-yellow-400" />
+                  <span>Rice Packaging:</span>
                 </span>
-                <span className="text-[10px] text-yellow-400/80 bg-yellow-500/20 px-2 py-0.5 rounded-full font-semibold">
-                  Bigasan Mode
-                </span>
+                <span className="text-[10px] text-yellow-400/80 bg-yellow-500/20 px-2 py-0.5 rounded-full font-semibold">Bigasan Mode</span>
               </div>
-
-              {/* Radio Button Options */}
               <div className="grid grid-cols-3 gap-2">
                 {[
-                  { id: 'per_kilo', label: 'per kilo', desc: 'Retail / Kilo', badge: 'Decimal (kg)' },
-                  { id: '5kg', label: '5kg Pack', desc: '5 Kilo Bag', badge: 'Whole pcs' },
-                  { id: '25kg', label: '25kg Sako', desc: 'Buong Sako', badge: 'Whole pcs' },
+                  { id: 'per_kilo', label: 'per kilo', desc: 'Decimal (kg)' },
+                  { id: '5kg', label: '5kg Pack', desc: 'Whole pcs' },
+                  { id: '25kg', label: '25kg Sako', desc: 'Whole pcs' },
                 ].map(opt => {
                   const isSelected = ricePackaging === opt.id;
                   return (
-                    <label
+                    <button
                       key={opt.id}
+                      type="button"
                       onClick={() => handleSelectRicePackaging(opt.id as RicePackagingType)}
-                      className={`flex flex-col items-center justify-between p-2.5 rounded-xl border-2 transition-all cursor-pointer text-center ${
-                        isSelected
-                          ? 'border-yellow-400 bg-yellow-500/20 text-yellow-200 shadow-md shadow-yellow-500/10'
-                          : 'border-surface-800/80 bg-surface-900/60 text-surface-400 hover:border-surface-600'
+                      className={`p-2 rounded-xl border text-center cursor-pointer transition-all ${
+                        isSelected ? 'border-yellow-400 bg-yellow-500/20 text-yellow-200 font-bold' : 'border-surface-800 bg-surface-900/60 text-surface-400 hover:border-surface-600'
                       }`}
                     >
-                      <input
-                        type="radio"
-                        name="rice_packaging"
-                        value={opt.id}
-                        checked={isSelected}
-                        onChange={() => handleSelectRicePackaging(opt.id as RicePackagingType)}
-                        className="sr-only"
-                      />
-                      <div className="w-8 h-8 rounded-lg bg-surface-800 flex items-center justify-center mb-1 text-yellow-400">
-                        {opt.id === 'per_kilo' ? (
-                          <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 6l3 1m0 0l-3 9a5.002 5.002 0 006.001 0M6 7l3 9M6 7l6-2m6 2l3-1m-3 1l-3 9a5.002 5.002 0 006.001 0M18 7l3 9m-3-9l-6-2m0-2v2m0 16V5m0 16H9m3 0h3" />
-                          </svg>
-                        ) : (
-                          <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4" />
-                          </svg>
-                        )}
-                      </div>
-                      <span className="text-xs font-bold text-surface-100">{opt.label}</span>
-                      <span className="text-[10px] text-surface-400 leading-tight">{opt.desc}</span>
-                      <span className={`text-[9px] font-semibold mt-1 px-1.5 py-0.2 rounded ${
-                        isSelected ? 'bg-yellow-400/30 text-yellow-200' : 'bg-surface-800 text-surface-500'
-                      }`}>
-                        {opt.badge}
-                      </span>
-                    </label>
+                      <div className="text-xs">{opt.label}</div>
+                      <div className="text-[9px] opacity-75">{opt.desc}</div>
+                    </button>
                   );
                 })}
               </div>
-
-              <p className="text-[11px] text-yellow-300/80 bg-surface-900/80 px-2.5 py-1.5 rounded-lg border border-yellow-500/20 flex items-center gap-1.5">
-                <svg className="w-3.5 h-3.5 shrink-0 text-yellow-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-                </svg>
-                <span>Ang <strong>{ricePackaging === 'per_kilo' ? 'per kilo (Retail)' : ricePackaging === '5kg' ? '5kg Pack' : '25kg Sako'}</strong> has its own independent Cost, SRP, and Stock quantity. Each packaging is managed separately.</span>
-              </p>
             </div>
           )}
 
-          {/* ===================================================================== */}
-          {/* GULAYAN BUSINESS SPECIFIC SECTION: Per Unit (pcs vs kg)             */}
-          {/* ===================================================================== */}
+          {/* ── Gulayan Mode Selector (if Vegetables dept) ── */}
           {isVegetables && (
-            <div className="p-3.5 rounded-xl bg-green-500/10 border border-green-500/30 space-y-2.5">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-green-300 uppercase tracking-wider flex items-center gap-1.5">
-                  <CategoryIcon name="gulay" className="w-4 h-4 text-emerald-400" />
-                  <span>Selling Unit (Per Unit):</span>
-                </span>
-                <span className="text-[10px] text-green-400/80 bg-green-500/20 px-2 py-0.5 rounded-full font-semibold">
-                  Gulayan Mode
-                </span>
-              </div>
-
-              <div className="grid grid-cols-2 gap-2">
+            <div className="p-2.5 rounded-xl bg-green-500/10 border border-green-500/30 flex items-center justify-between gap-2">
+              <span className="text-[11px] font-bold text-green-300 flex items-center gap-1.5">
+                <CategoryIcon name="gulay" className="w-3.5 h-3.5 text-emerald-400" />
+                <span>Selling Unit:</span>
+              </span>
+              <div className="flex gap-1.5">
                 <button
                   type="button"
                   onClick={() => handleSelectVegUnit('kg')}
-                  className={`flex items-center justify-center gap-2 p-2.5 rounded-xl border-2 transition-all cursor-pointer ${
-                    form.unit === 'kg'
-                      ? 'border-green-400 bg-green-500/20 text-green-200 font-bold shadow-md shadow-green-500/10'
-                      : 'border-surface-800/80 bg-surface-900/60 text-surface-400 hover:border-surface-600'
-                  }`}
+                  className={`px-3 py-1 rounded-lg border text-xs font-bold cursor-pointer ${form.unit === 'kg' ? 'border-green-400 bg-green-500/20 text-green-200' : 'border-surface-800 bg-surface-900 text-surface-400'}`}
                 >
-                  <svg className="w-5 h-5 text-emerald-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 6l3 1m0 0l-3 9a5.002 5.002 0 006.001 0M6 7l3 9M6 7l6-2m6 2l3-1m-3 1l-3 9a5.002 5.002 0 006.001 0M18 7l3 9m-3-9l-6-2m0-2v2m0 16V5m0 16H9m3 0h3" />
-                  </svg>
-                  <div className="text-left">
-                    <div className="text-xs font-bold">Kilo (kg)</div>
-                    <div className="text-[10px] opacity-75">Tinitimbang (Decimal)</div>
-                  </div>
+                  Per Kilo (kg)
                 </button>
-
                 <button
                   type="button"
                   onClick={() => handleSelectVegUnit('pcs')}
-                  className={`flex items-center justify-center gap-2 p-2.5 rounded-xl border-2 transition-all cursor-pointer ${
-                    form.unit !== 'kg'
-                      ? 'border-green-400 bg-green-500/20 text-green-200 font-bold shadow-md shadow-green-500/10'
-                      : 'border-surface-800/80 bg-surface-900/60 text-surface-400 hover:border-surface-600'
-                  }`}
+                  className={`px-3 py-1 rounded-lg border text-xs font-bold cursor-pointer ${form.unit !== 'kg' ? 'border-green-400 bg-green-500/20 text-green-200' : 'border-surface-800 bg-surface-900 text-surface-400'}`}
                 >
-                  <svg className="w-5 h-5 text-emerald-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4" />
-                  </svg>
-                  <div className="text-left">
-                    <div className="text-xs font-bold">Pieces / Bundle (pcs)</div>
-                    <div className="text-[10px] opacity-75">Counted units (Whole no.)</div>
-                  </div>
+                  Pieces / Bundle (pcs)
                 </button>
               </div>
-
-              <p className="text-[11px] text-green-300/80 bg-surface-900/80 px-2.5 py-1.5 rounded-lg border border-green-500/20 flex items-center gap-1.5">
-                <svg className="w-3.5 h-3.5 shrink-0 text-emerald-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-                </svg>
-                <span>{form.unit === 'kg'
-                  ? 'Decimal unit mode: Quantities like 0.25 kg, 0.5 kg, or 1.75 kg are supported in POS and Inventory.'
-                  : 'Piece mode: Whole integer quantities only (1, 2, 3...) with no decimals.'}</span>
-              </p>
             </div>
           )}
 
-          {/* ===================================================================== */}
-          {/* BULTO/PACK CALCULATOR: Cost Price (Bulto) & Buying Qty               */}
-          {/* ===================================================================== */}
-          {!isRice && !isVegetables && (
-            <div className="p-3 rounded-xl bg-surface-900/80 border border-surface-800/40 space-y-2.5">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-surface-200 flex items-center gap-1.5">
-                  <svg className="w-4 h-4 text-surface-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4" />
-                  </svg>
-                  <span>Bulk / Pack Calculator (Optional):</span>
-                </span>
-                <span className="text-[10px] text-surface-400">
-                  Auto-computes Cost per unit
-                </span>
+          {/* ── Variant Mode Toggle (for non-Rice, new Products) ── */}
+          {!product && !isSupply && !isRice && (
+            <div className="flex items-center justify-between px-2.5 py-1.5 rounded-xl bg-surface-900/60 border border-surface-800/60">
+              <div className="text-[11px]">
+                <span className="font-bold text-surface-200">May Variants / Sizes / Flavors?</span>
+                <span className="text-surface-400 ml-1.5 hidden sm:inline">(hal. Regular / Spicy, 100g / 150g — grouped sa POS)</span>
               </div>
+              <button
+                type="button"
+                onClick={() => setHasVariants(v => !v)}
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer transition-colors border ${
+                  hasVariants
+                    ? 'bg-primary-600 text-white border-primary-500'
+                    : 'bg-surface-800 text-surface-300 border-surface-700 hover:bg-surface-700'
+                }`}
+              >
+                {hasVariants ? '✓ Variants Enabled' : '+ Add Variants'}
+              </button>
+            </div>
+          )}
 
-              <div className="grid grid-cols-2 gap-2.5">
-                <div>
-                  <label className="block text-[11px] font-semibold text-surface-400 mb-1">
-                    Bulk Purchase Cost (₱)
-                  </label>
-                  <div className="relative">
-                    <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-surface-500 text-xs">₱</span>
+          {/* ── VARIANT ROWS BUILDER OR SINGLE CORE NUMBERS ── */}
+          {!product && !isSupply && !isRice && hasVariants ? (
+            <div className="p-2.5 rounded-xl bg-surface-900/60 border border-primary-500/30 space-y-2">
+              <div className="grid grid-cols-12 gap-1.5 text-[10px] font-bold text-surface-400 uppercase px-1">
+                <span className="col-span-5">Variant / Size / Flavor *</span>
+                <span className="col-span-2">Puhunan (₱)</span>
+                <span className="col-span-2">Presyo (₱) *</span>
+                <span className="col-span-2">Stock</span>
+                <span className="col-span-1"></span>
+              </div>
+              <div className="space-y-1.5 max-h-40 overflow-y-auto pr-0.5">
+                {variantRows.map((row, idx) => (
+                  <div key={idx} className="grid grid-cols-12 gap-1.5 items-center">
+                    <input
+                      type="text"
+                      value={row.label}
+                      onChange={e => {
+                        const val = e.target.value;
+                        setVariantRows(prev => prev.map((r, i) => i === idx ? { ...r, label: val } : r));
+                      }}
+                      placeholder={idx === 0 ? 'e.g. Regular (Green) 150g' : 'e.g. Spicy (Red) 150g'}
+                      className="col-span-5 form-input text-xs py-1"
+                    />
                     <input
                       type="number"
                       step="0.01"
                       min="0"
-                      value={bundleCost}
+                      value={row.cost}
                       onChange={e => {
-                        const val = e.target.value === '' ? '' : parseFloat(e.target.value) || 0;
-                        setBundleCost(val);
-                        if (val !== '' && typeof bundleQty === 'number' && bundleQty > 0) {
-                          const perPc = parseFloat((val / bundleQty).toFixed(2));
-                          setForm(f => ({ ...f, cost_price: perPc }));
-                        }
+                        const val = e.target.value;
+                        setVariantRows(prev => prev.map((r, i) => i === idx ? { ...r, cost: val } : r));
                       }}
-                      placeholder="e.g. 235.00"
-                      className="form-input pl-6 text-xs"
+                      placeholder="0.00"
+                      className="col-span-2 form-input text-xs py-1"
                     />
+                    <input
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      value={row.price}
+                      onChange={e => {
+                        const val = e.target.value;
+                        setVariantRows(prev => prev.map((r, i) => i === idx ? { ...r, price: val } : r));
+                      }}
+                      placeholder="0.00"
+                      className="col-span-2 form-input text-xs py-1 font-bold text-emerald-300"
+                    />
+                    <input
+                      type="number"
+                      min="0"
+                      value={row.stock}
+                      onChange={e => {
+                        const val = e.target.value;
+                        setVariantRows(prev => prev.map((r, i) => i === idx ? { ...r, stock: val } : r));
+                      }}
+                      placeholder="0"
+                      className="col-span-2 form-input text-xs py-1"
+                    />
+                    <button
+                      type="button"
+                      disabled={variantRows.length <= 1}
+                      onClick={() => setVariantRows(prev => prev.filter((_, i) => i !== idx))}
+                      className="col-span-1 h-7 rounded-lg bg-surface-800 hover:bg-rose-500/20 text-surface-400 hover:text-rose-400 disabled:opacity-30 flex items-center justify-center cursor-pointer text-xs"
+                      title="Remove variant row"
+                    >
+                      ×
+                    </button>
                   </div>
-                </div>
-
-                <div>
-                  <label className="block text-[11px] font-semibold text-surface-400 mb-1">
-                    Quantity in Bulk Pack
-                  </label>
-                  <input
-                    type="number"
-                    step="1"
-                    min="1"
-                    value={bundleQty}
-                    onChange={e => {
-                      const val = e.target.value === '' ? '' : parseInt(e.target.value) || 0;
-                      setBundleQty(val);
-                      if (val !== '' && val > 0 && typeof bundleCost === 'number' && bundleCost > 0) {
-                        const perPc = parseFloat((bundleCost / val).toFixed(2));
-                        setForm(f => ({
-                          ...f,
-                          cost_price: perPc,
-                          initial_stock: f.initial_stock === 0 ? val : f.initial_stock,
-                          current_stock: f.current_stock === 0 ? val : f.current_stock,
-                        }));
-                      }
-                    }}
-                    placeholder="e.g. 12 pcs"
-                    className="form-input text-xs"
-                  />
-                </div>
+                ))}
               </div>
+              <button
+                type="button"
+                onClick={() => setVariantRows(prev => [...prev, { label: '', cost: '', price: '', stock: '' }])}
+                className="w-full py-1 rounded-lg bg-surface-800 hover:bg-surface-750 text-primary-300 text-[11px] font-bold border border-surface-700 cursor-pointer"
+              >
+                + Add Another Variant Row
+              </button>
             </div>
-          )}
-
-          {/* ── Cost Price & Selling Price Inputs ── */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
-            <FormField
-              label={
-                isRice
-                  ? `Unit Cost (${ricePackaging === 'per_kilo' ? 'per kg' : ricePackaging === '5kg' ? 'per 5kg pack' : 'per 25kg sack'}) *`
-                  : isVegetables
-                  ? `Cost Price (${form.unit === 'kg' ? 'per kg' : 'per piece/bundle'}) *`
-                  : 'Unit Cost Price (Cost per pc) *'
-              }
-              hint={
-                typeof bundleCost === 'number' && typeof bundleQty === 'number' && bundleQty > 0
-                  ? `₱${bundleCost} ÷ ${bundleQty} pcs`
-                  : isRice && ricePackaging === 'per_kilo'
-                  ? 'e.g. ₱43.00'
-                  : isRice && ricePackaging === '5kg'
-                  ? 'e.g. ₱214.00'
-                  : isRice && ricePackaging === '25kg'
-                  ? 'e.g. ₱1,070.00'
-                  : undefined
-              }
-            >
+          ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 p-2.5 rounded-xl bg-surface-900/50 border border-surface-800/60">
+            <FormField label="Puhunan / Cost (₱) *">
               <input
                 type="number"
                 step="0.01"
@@ -1974,31 +1995,19 @@ function ProductFormModal({ product, categories, departments, existingProducts, 
                     }));
                   }
                 }}
-                className="form-input"
+                className="form-input text-xs font-bold"
                 required
               />
             </FormField>
 
             {isSupply ? (
-              <FormField label="Selling Price" hint="Not applicable for supply items">
-                <div className="form-input bg-surface-900/60 text-surface-500 italic text-sm flex items-center gap-2">
-                  <svg className="w-4 h-4 text-surface-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M18.364 18.364A9 9 0 005.636 5.636m12.728 12.728A9 9 0 015.636 5.636m12.728 12.728L5.636 5.636" />
-                  </svg>
-                  <span>Not for retail sale</span>
+              <FormField label="Selling Price">
+                <div className="form-input bg-surface-900/60 text-surface-500 italic text-xs flex items-center">
+                  Not for POS
                 </div>
               </FormField>
             ) : (
-              <FormField
-                label={
-                  isRice
-                    ? `Selling Price (${ricePackaging === 'per_kilo' ? 'per kg' : ricePackaging === '5kg' ? 'per 5kg pack' : 'per 25kg sack'}) *`
-                    : isVegetables
-                    ? `Retail SRP (${form.unit === 'kg' ? 'per kg' : 'per piece/bundle'}) *`
-                    : 'Selling Price (POS Retail SRP) *'
-                }
-                hint={isRice && ricePackaging === 'per_kilo' ? 'e.g. ₱54.00' : isRice && ricePackaging === '5kg' ? 'e.g. ₱270.00' : isRice && ricePackaging === '25kg' ? 'e.g. ₱1,350.00' : undefined}
-              >
+              <FormField label="Presyo / Price (₱) *">
                 <input
                   type="number"
                   step="0.01"
@@ -2017,80 +2026,13 @@ function ProductFormModal({ product, categories, departments, existingProducts, 
                       }));
                     }
                   }}
-                  className="form-input"
+                  className="form-input text-xs font-bold text-emerald-300"
                   required
                 />
               </FormField>
             )}
-          </div>
 
-          {/* Live Profit & Margin Indicator */}
-          {!isSupply && form.selling_price > 0 && form.cost_price > 0 && (
-            <div className="text-[11px] font-bold text-emerald-400 flex items-center justify-between px-3 py-1.5 bg-emerald-500/10 border border-emerald-500/20 rounded-xl">
-              <span className="flex items-center gap-1.5">
-                <svg className="w-3.5 h-3.5 text-emerald-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6" />
-                </svg>
-                <span>Profit per unit: {formatCurrency(form.selling_price - form.cost_price)}</span>
-              </span>
-              <span className="bg-emerald-500/20 px-2 py-0.5 rounded-full text-emerald-300">
-                +{(((form.selling_price - form.cost_price) / form.selling_price) * 100).toFixed(1)}% margin
-              </span>
-            </div>
-          )}
-
-          {/* ── Initial Stocks & Remaining Stocks Inputs ── */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4 p-3 rounded-xl bg-surface-900/40 border border-surface-800/40">
-            <FormField
-              label={
-                isRice
-                  ? `Initial Stock (${ricePackaging === 'per_kilo' ? 'kg' : ricePackaging === '5kg' ? '5kg Packs' : 'Sacks'})`
-                  : isVegetables
-                  ? `Initial Stock (${form.unit === 'kg' ? 'kg' : 'pcs/bundle'})`
-                  : 'Initial Stock Count'
-              }
-              hint={
-                (isRice && ricePackaging === 'per_kilo') || (isVegetables && form.unit === 'kg')
-                  ? 'Decimal (e.g. 25.00 or 50.00 kg)'
-                  : 'Whole numbers (e.g. 80 pcs or 5 sacks)'
-              }
-            >
-              <input
-                type="number"
-                step={(isRice && ricePackaging === 'per_kilo') || (isVegetables && form.unit === 'kg') ? "0.01" : "1"}
-                min="0"
-                value={form.initial_stock === 0 ? '' : (form.initial_stock ?? 0)}
-                placeholder="0"
-                onFocus={e => e.target.select()}
-                onClick={e => (e.target as HTMLInputElement).select()}
-                onChange={e => {
-                  const val = e.target.value === '' ? 0 : parseFloat(e.target.value) || 0;
-                  setForm(f => ({ ...f, initial_stock: val }));
-                  if (isRice) {
-                    setRicePricing(prev => ({
-                      ...prev,
-                      [ricePackaging]: { ...prev[ricePackaging], initialStock: val },
-                    }));
-                  }
-                }}
-                className="form-input"
-              />
-            </FormField>
-
-            <FormField
-              label={
-                isRice
-                  ? `Current Stock (${ricePackaging === 'per_kilo' ? 'kg' : ricePackaging === '5kg' ? '5kg Packs' : 'Sacks'})`
-                  : isVegetables
-                  ? `Current Stock (${form.unit === 'kg' ? 'kg' : 'pcs/bundle'})`
-                  : 'Current Stock (On-Hand)'
-              }
-              hint={
-                (isRice && ricePackaging === 'per_kilo') || (isVegetables && form.unit === 'kg')
-                  ? 'Actual remaining (e.g. 24.50 kg)'
-                  : 'Actual remaining (e.g. 80 pcs or 4 sacks)'
-              }
-            >
+            <FormField label={`Stock (${form.unit || 'pcs'})`}>
               <input
                 type="number"
                 step={(isRice && ricePackaging === 'per_kilo') || (isVegetables && form.unit === 'kg') ? "0.01" : "1"}
@@ -2101,110 +2043,309 @@ function ProductFormModal({ product, categories, departments, existingProducts, 
                 onClick={e => (e.target as HTMLInputElement).select()}
                 onChange={e => {
                   const val = e.target.value === '' ? 0 : parseFloat(e.target.value) || 0;
-                  setForm(f => ({ ...f, current_stock: val }));
+                  setForm(f => ({
+                    ...f,
+                    current_stock: val,
+                    initial_stock: product ? f.initial_stock : val,
+                  }));
                   if (isRice) {
                     setRicePricing(prev => ({
                       ...prev,
-                      [ricePackaging]: { ...prev[ricePackaging], currentStock: val },
+                      [ricePackaging]: { ...prev[ricePackaging], currentStock: val, initialStock: product ? prev[ricePackaging].initialStock : val },
                     }));
                   }
                 }}
-                className="form-input"
+                className="form-input text-xs font-bold"
               />
             </FormField>
           </div>
-
-          {/* Unit Selector for Groceries & Barbeque (Non-Rice, Non-Vegetables) */}
-          {!isRice && !isVegetables && (
-            <FormField label="Inventory Unit of Measure">
-              <select
-                value={form.unit || (isGroceries ? 'pcs' : 'sticks')}
-                onChange={e => setForm(f => ({ ...f, unit: e.target.value }))}
-                className="form-input cursor-pointer"
-              >
-                <option value="pcs">pcs (Pirasaso / Repacked Pack)</option>
-                <option value="pack">pack (Balot)</option>
-                <option value="sticks">sticks (Tuhog)</option>
-                <option value="bottle">bottle (Bote)</option>
-                <option value="can">can / lata (Lata)</option>
-                <option value="box">box (Kahon)</option>
-              </select>
-            </FormField>
           )}
 
-          {/* Target Par Stock (Prep Limit) & Low Stock Warning */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
-            <FormField label="Target Par Stock (Prep Limit / Ideal Order)">
-              <input
-                type="number"
-                step={(isRice && ricePackaging === 'per_kilo') || (isVegetables && form.unit === 'kg') ? "0.01" : "1"}
-                min="0"
-                value={form.target_stock === 0 ? '' : (form.target_stock ?? 20)}
-                placeholder="20"
-                onFocus={e => e.target.select()}
-                onClick={e => (e.target as HTMLInputElement).select()}
-                onChange={e => {
-                  const val = e.target.value === '' ? 0 : parseFloat(e.target.value) || 0;
-                  setForm(f => ({ ...f, target_stock: val }));
-                }}
-                className="form-input"
-                title="Ideal stock quantity for replenishment"
-              />
-            </FormField>
-
-            <FormField label="Low Stock Warning Limit">
-              <input
-                type="number"
-                step={(isRice && ricePackaging === 'per_kilo') || (isVegetables && form.unit === 'kg') ? "0.01" : "1"}
-                min="0"
-                value={form.low_stock_threshold === 0 ? '' : (form.low_stock_threshold ?? 5)}
-                placeholder="5"
-                onFocus={e => e.target.select()}
-                onClick={e => (e.target as HTMLInputElement).select()}
-                onChange={e => {
-                  const val = e.target.value === '' ? 0 : parseFloat(e.target.value) || 0;
-                  setForm(f => ({ ...f, low_stock_threshold: val }));
-                }}
-                className="form-input"
-                title="Alert limit when stock drops"
-              />
-            </FormField>
-          </div>
-
-          <FormField label="Description (Opsyonal)">
-            <textarea value={form.description ?? ''} onChange={e => setForm(f => ({ ...f, description: e.target.value }))} className="form-input" rows={2} placeholder="Opsyonal na detalye o notes..." />
-          </FormField>
-
-          {/* Live Profit Preview - only show for Products */}
-          {!isSupply && (
-            <div className="p-3 rounded-xl bg-surface-900/60 border border-surface-800/40 flex items-center justify-between text-xs sm:text-sm">
-              <span className="text-surface-400">Estimated Profit Margin:</span>
-              <span className={`font-semibold ${form.selling_price - form.cost_price >= 0 ? 'text-success-400' : 'text-danger-400'}`}>
-                {formatCurrency(form.selling_price - form.cost_price)}
-                {form.selling_price > 0 && ` (${(((form.selling_price - form.cost_price) / form.selling_price) * 100).toFixed(1)}% margin)`}
+          {/* Live Profit / Tubo Strip */}
+          {!isSupply && form.selling_price > 0 && form.cost_price > 0 && (
+            <div className="text-[11px] font-bold text-emerald-400 flex items-center justify-between px-3 py-1.5 bg-emerald-500/10 border border-emerald-500/20 rounded-xl">
+              <span>Tubo per {form.unit || 'pc'}: {formatCurrency(form.selling_price - form.cost_price)}</span>
+              <span className="bg-emerald-500/20 px-2 py-0.5 rounded-full text-emerald-300">
+                +{(((form.selling_price - form.cost_price) / form.selling_price) * 100).toFixed(1)}% margin
               </span>
             </div>
           )}
 
-          <label className="flex items-center gap-2 cursor-pointer pt-1">
-            <input type="checkbox" checked={form.is_active ?? true} onChange={e => setForm(f => ({ ...f, is_active: e.target.checked }))} className="w-4 h-4 rounded bg-surface-700 border-surface-600 text-primary-600 focus:ring-primary-500/50" />
-            <span className="text-surface-200 text-sm">
-              {isSupply ? 'Active (visible in Inventory)' : 'Active (visible in POS)'}
+          {/* ── Progressive Disclosure Toggle (Marites-style More Options) ── */}
+          <button
+            type="button"
+            onClick={() => setShowAdvanced(v => !v)}
+            className="w-full py-1.5 px-3 rounded-xl bg-surface-900/70 hover:bg-surface-900 border border-surface-700/60 text-surface-300 text-[11px] font-semibold flex items-center justify-between cursor-pointer transition-colors"
+          >
+            <span>
+              More Options (SKU, Price Tiers, Bulk Calc, Supplier, Unit, Par)
+              {(form.price_tiers?.length ?? 0) > 0 && (
+                <span className="ml-1.5 px-1.5 py-0.2 rounded-full bg-emerald-500/20 text-emerald-300 text-[10px] font-bold">
+                  {form.price_tiers!.length} tier{form.price_tiers!.length > 1 ? 's' : ''}
+                </span>
+              )}
             </span>
-          </label>
+            <span className="text-primary-400 font-bold">{showAdvanced ? 'Hide ▲' : 'Show ▾'}</span>
+          </button>
 
-          <div className="flex gap-3 pt-2">
-            <button type="button" onClick={onClose} className="flex-1 px-4 py-2.5 rounded-xl bg-surface-700 text-surface-200 text-sm font-medium hover:bg-surface-600 transition-colors cursor-pointer">Cancel</button>
+          {/* ── ADVANCED SECTION (Hidden by default for fast non-techy entry) ── */}
+          {showAdvanced && (
+            <div className="p-3 rounded-xl bg-surface-900/60 border border-surface-700/50 space-y-2.5 animate-fade-in">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                <FormField label="SKU (Auto)">
+                  <div className="flex gap-1">
+                    <input
+                      type="text"
+                      value={form.sku}
+                      onChange={e => setForm(f => ({ ...f, sku: e.target.value.toUpperCase() }))}
+                      className="form-input flex-1 font-mono uppercase text-xs"
+                      required
+                    />
+                    {!product && (
+                      <button
+                        type="button"
+                        onClick={() => setForm(f => ({ ...f, sku: generateNextSku(f.category_id, categories, existingProducts) }))}
+                        className="px-2 rounded-lg bg-surface-700 hover:bg-surface-600 text-surface-200 text-[10px] font-semibold cursor-pointer"
+                        title="Regenerate SKU"
+                      >
+                        Auto
+                      </button>
+                    )}
+                  </div>
+                </FormField>
+
+                <FormField label="Supplier">
+                  <select
+                    value={form.supplier_id ?? ''}
+                    onChange={e => {
+                      const sid = e.target.value;
+                      const sup = suppliers.find(s => s.id === sid);
+                      setForm(f => ({ ...f, supplier_id: sid, supplier_name: sup?.name ?? '' }));
+                    }}
+                    className="form-input text-xs"
+                  >
+                    <option value="">— In-house / None —</option>
+                    {suppliers.map(s => (
+                      <option key={s.id} value={s.id}>{s.name}</option>
+                    ))}
+                  </select>
+                </FormField>
+
+                {!isRice && !isVegetables ? (
+                  <FormField label="Unit">
+                    <select
+                      value={form.unit || (isGroceries ? 'pcs' : 'sticks')}
+                      onChange={e => setForm(f => ({ ...f, unit: e.target.value }))}
+                      className="form-input text-xs cursor-pointer"
+                    >
+                      <option value="pcs">pcs (Piraso)</option>
+                      <option value="pack">pack (Balot)</option>
+                      <option value="sticks">sticks (Tuhog)</option>
+                      <option value="bottle">bottle (Bote)</option>
+                      <option value="can">can / lata</option>
+                      <option value="box">box (Kahon)</option>
+                    </select>
+                  </FormField>
+                ) : (
+                  <FormField label="Target Par Stock">
+                    <input
+                      type="number"
+                      min="0"
+                      value={form.target_stock === 0 ? '' : (form.target_stock ?? 20)}
+                      onChange={e => setForm(f => ({ ...f, target_stock: parseFloat(e.target.value) || 0 }))}
+                      className="form-input text-xs"
+                    />
+                  </FormField>
+                )}
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                {!isRice && !isVegetables && (
+                  <FormField label="Target Par">
+                    <input
+                      type="number"
+                      min="0"
+                      value={form.target_stock === 0 ? '' : (form.target_stock ?? 20)}
+                      onChange={e => setForm(f => ({ ...f, target_stock: parseFloat(e.target.value) || 0 }))}
+                      className="form-input text-xs"
+                    />
+                  </FormField>
+                )}
+                <FormField label="Low Stock Limit">
+                  <input
+                    type="number"
+                    min="0"
+                    value={form.low_stock_threshold === 0 ? '' : (form.low_stock_threshold ?? 5)}
+                    onChange={e => setForm(f => ({ ...f, low_stock_threshold: parseFloat(e.target.value) || 0 }))}
+                    className="form-input text-xs"
+                  />
+                </FormField>
+                {!isRice && !isVegetables && (
+                  <>
+                    <FormField label="Bulk Cost (₱)">
+                      <input
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        value={bundleCost}
+                        onChange={e => {
+                          const val = e.target.value === '' ? '' : parseFloat(e.target.value) || 0;
+                          setBundleCost(val);
+                          if (val !== '' && typeof bundleQty === 'number' && bundleQty > 0) {
+                            setForm(f => ({ ...f, cost_price: parseFloat((val / bundleQty).toFixed(2)) }));
+                          }
+                        }}
+                        placeholder="e.g. 235"
+                        className="form-input text-xs"
+                      />
+                    </FormField>
+                    <FormField label="Qty in Pack">
+                      <input
+                        type="number"
+                        min="1"
+                        value={bundleQty}
+                        onChange={e => {
+                          const val = e.target.value === '' ? '' : parseInt(e.target.value) || 0;
+                          setBundleQty(val);
+                          if (val !== '' && val > 0 && typeof bundleCost === 'number' && bundleCost > 0) {
+                            setForm(f => ({
+                              ...f,
+                              cost_price: parseFloat((bundleCost / val).toFixed(2)),
+                              current_stock: f.current_stock === 0 ? val : f.current_stock,
+                              initial_stock: f.initial_stock === 0 ? val : f.initial_stock,
+                            }));
+                          }
+                        }}
+                        placeholder="e.g. 12"
+                        className="form-input text-xs"
+                      />
+                    </FormField>
+                  </>
+                )}
+              </div>
+
+              <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
+                <input
+                  type="text"
+                  value={form.description ?? ''}
+                  onChange={e => setForm(f => ({ ...f, description: e.target.value }))}
+                  className="form-input text-xs flex-1"
+                  placeholder="Optional notes or description..."
+                />
+                <label className="flex items-center gap-2 cursor-pointer shrink-0">
+                  <input type="checkbox" checked={form.is_active ?? true} onChange={e => setForm(f => ({ ...f, is_active: e.target.checked }))} className="w-4 h-4 rounded bg-surface-700 border-surface-600 text-primary-600" />
+                  <span className="text-surface-200 text-xs">{isSupply ? 'Active in Inventory' : 'Active in POS'}</span>
+                </label>
+              </div>
+
+              {/* ── Marites-Style Quantity Price Tiers (Buy More, Save More) ── */}
+              {!isSupply && (
+                <div className="pt-2 border-t border-surface-800/80 space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-bold text-emerald-300">
+                      Price Tiers (Bulk / Buy More Save More)
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setForm(f => ({
+                          ...f,
+                          price_tiers: [...(f.price_tiers || []), { min_qty: 5, price: Math.max(0, (f.selling_price || 0) - 2) }],
+                        }))
+                      }
+                      className="px-2 py-0.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30 text-[10px] font-bold cursor-pointer"
+                    >
+                      + Add Tier
+                    </button>
+                  </div>
+                  {(form.price_tiers || []).length === 0 ? (
+                    <p className="text-[10px] text-surface-500">
+                      Optional: Maglagay ng mas mababang presyo pag maramihan (hal. 5+ pcs @ ₱23, 12+ pcs @ ₱20).
+                    </p>
+                  ) : (
+                    <div className="space-y-1">
+                      {(form.price_tiers || []).map((tier, tIdx) => (
+                        <div key={tIdx} className="grid grid-cols-12 gap-1.5 items-center">
+                          <div className="col-span-5 flex items-center gap-1.5">
+                            <span className="text-[10px] text-surface-400 shrink-0">Min Qty:</span>
+                            <input
+                              type="number"
+                              min="2"
+                              step={form.unit === 'kg' ? '0.5' : '1'}
+                              value={tier.min_qty || ''}
+                              onChange={e => {
+                                const v = parseFloat(e.target.value) || 0;
+                                setForm(f => ({
+                                  ...f,
+                                  price_tiers: (f.price_tiers || []).map((t, i) => (i === tIdx ? { ...t, min_qty: v } : t)),
+                                }));
+                              }}
+                              className="form-input text-xs py-1 flex-1"
+                            />
+                          </div>
+                          <div className="col-span-6 flex items-center gap-1.5">
+                            <span className="text-[10px] text-surface-400 shrink-0">Presyo (₱):</span>
+                            <input
+                              type="number"
+                              min="0.01"
+                              step="0.01"
+                              value={tier.price || ''}
+                              onChange={e => {
+                                const v = parseFloat(e.target.value) || 0;
+                                setForm(f => ({
+                                  ...f,
+                                  price_tiers: (f.price_tiers || []).map((t, i) => (i === tIdx ? { ...t, price: v } : t)),
+                                }));
+                              }}
+                              className="form-input text-xs py-1 font-bold text-emerald-300 flex-1"
+                            />
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setForm(f => ({
+                                ...f,
+                                price_tiers: (f.price_tiers || []).filter((_, i) => i !== tIdx),
+                              }))
+                            }
+                            className="col-span-1 h-7 rounded-lg bg-surface-800 hover:bg-rose-500/20 text-surface-400 hover:text-rose-400 flex items-center justify-center cursor-pointer text-xs"
+                            title="Remove tier"
+                          >
+                            ×
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
+          <div className="flex gap-2 pt-2 border-t border-surface-700/60">
+            <button type="button" onClick={onClose} className="px-4 py-2 rounded-xl bg-surface-700 text-surface-200 text-xs font-semibold hover:bg-surface-600 transition-colors cursor-pointer">
+              Cancel
+            </button>
+            {!product && (
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => submitProduct(true)}
+                className="px-3.5 py-2 rounded-xl bg-surface-700 hover:bg-surface-600 text-primary-300 border border-primary-500/30 text-xs font-bold disabled:opacity-50 transition-colors cursor-pointer"
+              >
+                Save & Add Next
+              </button>
+            )}
             <button
               type="submit"
               disabled={saving}
-              className={`flex-1 px-4 py-2.5 rounded-xl text-white text-sm font-semibold disabled:opacity-50 transition-colors cursor-pointer shadow-lg ${
+              className={`flex-1 px-4 py-2 rounded-xl text-white text-xs font-bold disabled:opacity-50 transition-colors cursor-pointer shadow-lg ${
                 isSupply
                   ? 'bg-amber-600 hover:bg-amber-500 shadow-amber-600/20'
                   : 'bg-primary-600 hover:bg-primary-500 shadow-primary-600/20'
               }`}
             >
-              {saving ? 'Saving...' : product ? `Update ${isSupply ? 'Supply' : 'Product'}` : `Create ${isSupply ? 'Supply' : 'Product'}`}
+              {saving ? 'Saving...' : product ? `Update ${isSupply ? 'Supply' : 'Product'}` : `Save ${isSupply ? 'Supply' : 'Product'}`}
             </button>
           </div>
         </form>
@@ -2214,9 +2355,7 @@ function ProductFormModal({ product, categories, departments, existingProducts, 
           onClose={() => setShowCameraModal(false)}
           onCapture={handleImageFile}
         />
-      </div>
-    </div>,
-    document.body
+    </AnchoredPopover>
   );
 }
 

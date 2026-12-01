@@ -10,6 +10,7 @@ import { CategoryIcon } from '../../components/common/CategoryIcon';
 import type { BusinessType, BusinessDepartment } from '../../types/product';
 import { getAllBusinessDepartments } from '../../utils/businessStorage';
 import { BusinessFilterRibbon } from '../../components/common/BusinessFilterRibbon';
+import { InfoTooltip } from '../../components/common/InfoTooltip';
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, CartesianGrid } from 'recharts';
 import type { Expense } from '../../types/inventory';
 import type { DailyClosing } from '../../types/closing';
@@ -141,11 +142,37 @@ export function ReportsPage() {
     setFilterType('month');
   };
 
-  // Aggregate daily calendar data for all days of the month (1 to 31)
+  // Department-aware available categories
+  const displayCategories = useMemo(() => {
+    return allCategoriesList.filter(c => (c.business_type || 'groceries') === selectedDept);
+  }, [allCategoriesList, selectedDept]);
+
+  // Product metadata map (business_type, category_id)
+  const prodInfoMap = useMemo(() => {
+    const map = new Map<number, { business_type: BusinessType; category_id?: number }>();
+    allProductsList.forEach(p => {
+      const cat = allCategoriesList.find(c => c.id === p.category_id);
+      map.set(p.id, {
+        business_type: p.business_type || cat?.business_type || 'groceries',
+        category_id: p.category_id,
+      });
+    });
+    return map;
+  }, [allProductsList, allCategoriesList]);
+
+  // Aggregate daily calendar data for all days of the month (1 to 31), strictly scoped to selectedDept & selectedCategory
   const calendarDays = useMemo(() => {
     const [year, month] = selectedMonth.split('-').map(Number);
     const totalDaysInMonth = new Date(year, month, 0).getDate();
     const days = [];
+
+    const matchesFilter = (productId: number) => {
+      const info = prodInfoMap.get(productId);
+      const bType = info?.business_type || 'groceries';
+      if (bType !== selectedDept) return false;
+      if (selectedCategory !== 'all' && info?.category_id !== selectedCategory) return false;
+      return true;
+    };
 
     const closingsByDate = new Map<string, DailyClosing>();
     closings.forEach(c => closingsByDate.set(c.date, c));
@@ -155,15 +182,20 @@ export function ReportsPage() {
 
     const expensesByDate = new Map<string, number>();
     expenses.forEach(e => {
+      if ((e.business_type || 'all') !== selectedDept) return;
       expensesByDate.set(e.expense_date, (expensesByDate.get(e.expense_date) || 0) + Number(e.amount));
     });
 
     const salesByDate = new Map<string, number>();
+    const cogsByDate = new Map<string, number>();
     localSalesList.forEach(s => {
       const d = s.sold_at?.slice(0, 10);
-      if (d) {
-        salesByDate.set(d, (salesByDate.get(d) || 0) + Number(s.total_amount || 0));
-      }
+      if (!d || !d.startsWith(selectedMonth)) return;
+      (s.items || []).forEach(it => {
+        if (!matchesFilter(it.product_id)) return;
+        salesByDate.set(d, (salesByDate.get(d) || 0) + Number(it.line_total || 0));
+        cogsByDate.set(d, (cogsByDate.get(d) || 0) + Number(it.unit_cost || 0) * Number(it.quantity || 0));
+      });
     });
 
     for (let d = 1; d <= totalDaysInMonth; d++) {
@@ -176,24 +208,35 @@ export function ReportsPage() {
       let unsoldCostValue = 0;
       let unsoldQty = 0;
       let unsoldRetailValue = 0;
+      let sales = 0;
+      let cogs = 0;
+      let grossProfit = 0;
+      let spoilageLoss = 0;
 
-      if (closing && closing.items && closing.items.length > 0) {
-        inOrderCost = closing.items.reduce((sum, it) => sum + (Number(it.received_qty || 0) * Number(it.unit_cost || 0)), 0);
-        unsoldCostValue = closing.items.reduce((sum, it) => sum + (Number(it.unsold_qty || 0) * Number(it.unit_cost || 0)), 0);
-        unsoldQty = closing.items.reduce((sum, it) => sum + Number(it.unsold_qty || 0), 0);
-        unsoldRetailValue = closing.items.reduce((sum, it) => sum + (Number(it.unsold_qty || 0) * Number(it.selling_price || 0)), 0);
+      const filteredClosingItems = (closing?.items || []).filter(it => matchesFilter(it.product_id));
+
+      if (filteredClosingItems.length > 0) {
+        inOrderCost = filteredClosingItems.reduce((sum, it) => sum + (Number(it.received_qty || 0) * Number(it.unit_cost || 0)), 0);
+        unsoldCostValue = filteredClosingItems.reduce((sum, it) => sum + (Number(it.unsold_qty || 0) * Number(it.unit_cost || 0)), 0);
+        unsoldQty = filteredClosingItems.reduce((sum, it) => sum + Number(it.unsold_qty || 0), 0);
+        unsoldRetailValue = filteredClosingItems.reduce((sum, it) => sum + (Number(it.unsold_qty || 0) * Number(it.selling_price || 0)), 0);
+        sales = filteredClosingItems.reduce((sum, it) => sum + Number(it.actual_revenue || 0), 0);
+        cogs = filteredClosingItems.reduce((sum, it) => sum + Number(it.cogs || 0), 0);
+        grossProfit = filteredClosingItems.reduce((sum, it) => sum + Number(it.gross_profit || 0), 0);
+        spoilageLoss = filteredClosingItems.reduce((sum, it) => sum + Number(it.spoilage_loss || 0), 0);
+      } else {
+        sales = salesByDate.get(dateStr) || 0;
+        cogs = cogsByDate.get(dateStr) || 0;
+        grossProfit = sales - cogs;
       }
 
       // Fallback for inOrderCost if not detailed in closing items but reorder exists
-      if (inOrderCost === 0 && reorder && reorder.total_cost > 0) {
-        inOrderCost = reorder.total_cost;
+      if (inOrderCost === 0 && reorder?.items?.length) {
+        inOrderCost = reorder.items
+          .filter(it => matchesFilter(it.product_id))
+          .reduce((sum, it) => sum + (Number(it.order_qty || 0) * Number((it as any).cost_price ?? (it as any).unit_cost ?? 0)), 0);
       }
 
-      const fallbackSales = salesByDate.get(dateStr) || 0;
-      const sales = closing ? closing.total_revenue : fallbackSales;
-      const cogs = closing ? closing.total_cogs : 0;
-      const grossProfit = closing ? closing.total_gross_profit : sales;
-      const spoilageLoss = closing ? closing.total_spoilage_loss : 0;
       const netIncome = grossProfit - (dayOpex + spoilageLoss);
       const cashOnHand = closing ? (closing.actual_cash_on_hand ?? closing.expected_cash_on_hand ?? 0) : 0;
 
@@ -211,25 +254,18 @@ export function ReportsPage() {
         spoilageLoss,
         netIncome,
         cashOnHand,
-        hasActivity: sales > 0 || inOrderCost > 0 || unsoldCostValue > 0 || dayOpex > 0 || spoilageLoss > 0 || cashOnHand > 0,
+        hasActivity: sales > 0 || inOrderCost > 0 || unsoldCostValue > 0 || dayOpex > 0 || spoilageLoss > 0,
       });
     }
 
     return days;
-  }, [selectedMonth, closings, reorders, expenses, localSalesList]);
+  }, [selectedMonth, closings, reorders, expenses, localSalesList, prodInfoMap, selectedDept, selectedCategory]);
 
-  // Grand totals for the month
+  // Grand totals for the month (strictly scoped to selectedDept & selectedCategory)
   const monthSummary = useMemo(() => {
-    let totalSales = calendarDays.reduce((s, d) => s + d.sales, 0);
-    let totalCogs = calendarDays.reduce((s, d) => s + d.cogs, 0);
-    let totalGrossProfit = totalSales - totalCogs;
-
-    if (totalSales === 0 && serverProfit && serverProfit.total_revenue > 0) {
-      totalSales = serverProfit.total_revenue;
-      totalCogs = serverProfit.total_cost;
-      totalGrossProfit = serverProfit.gross_profit;
-    }
-
+    const totalSales = calendarDays.reduce((s, d) => s + d.sales, 0);
+    const totalCogs = calendarDays.reduce((s, d) => s + d.cogs, 0);
+    const totalGrossProfit = totalSales - totalCogs;
     const totalInOrder = calendarDays.reduce((s, d) => s + d.inOrderCost, 0);
     const totalUnsoldCost = calendarDays.reduce((s, d) => s + d.unsoldCostValue, 0);
     const totalUnsoldQty = calendarDays.reduce((s, d) => s + d.unsoldQty, 0);
@@ -250,7 +286,7 @@ export function ReportsPage() {
       totalNetIncome,
       margin: margin.toFixed(1),
     };
-  }, [calendarDays, serverProfit]);
+  }, [calendarDays]);
 
   // Selected Day specific metrics
   const selectedDayMetrics = useMemo(() => {
@@ -261,24 +297,6 @@ export function ReportsPage() {
   const selectedDayClosing = useMemo(() => {
     return closings.find(c => c.date === selectedDate) || null;
   }, [closings, selectedDate]);
-
-  // Department-aware available categories
-  const displayCategories = useMemo(() => {
-    return allCategoriesList.filter(c => (c.business_type || 'groceries') === selectedDept);
-  }, [allCategoriesList, selectedDept]);
-
-  // Product metadata map (business_type, category_id)
-  const prodInfoMap = useMemo(() => {
-    const map = new Map<number, { business_type: BusinessType; category_id?: number }>();
-    allProductsList.forEach(p => {
-      const cat = allCategoriesList.find(c => c.id === p.category_id);
-      map.set(p.id, {
-        business_type: p.business_type || cat?.business_type || 'groceries',
-        category_id: p.category_id,
-      });
-    });
-    return map;
-  }, [allProductsList]);
 
   // Department and Category filtered closing items for Day view
   const displayedDayClosingItems = useMemo(() => {
@@ -309,14 +327,16 @@ export function ReportsPage() {
           margin: '0.0',
         };
       }
-      const sales = displayedDayClosingItems.reduce((s, it) => s + it.actual_revenue, 0);
-      const inOrder = displayedDayClosingItems.reduce((s, it) => s + (it.received_qty * it.unit_cost), 0);
-      const cogs = displayedDayClosingItems.reduce((s, it) => s + it.cogs, 0);
-      const unsoldCost = displayedDayClosingItems.reduce((s, it) => s + (it.unsold_qty * it.unit_cost), 0);
-      const unsoldQty = displayedDayClosingItems.reduce((s, it) => s + it.unsold_qty, 0);
-      const gross = displayedDayClosingItems.reduce((s, it) => s + it.gross_profit, 0);
-      const spoilage = displayedDayClosingItems.reduce((s, it) => s + it.spoilage_loss, 0);
-      const net = gross - spoilage;
+      const hasClosingItems = displayedDayClosingItems.length > 0;
+      const sales = hasClosingItems ? displayedDayClosingItems.reduce((s, it) => s + it.actual_revenue, 0) : selectedDayMetrics.sales;
+      const inOrder = hasClosingItems ? displayedDayClosingItems.reduce((s, it) => s + (it.received_qty * it.unit_cost), 0) : selectedDayMetrics.inOrderCost;
+      const cogs = hasClosingItems ? displayedDayClosingItems.reduce((s, it) => s + it.cogs, 0) : selectedDayMetrics.cogs;
+      const unsoldCost = hasClosingItems ? displayedDayClosingItems.reduce((s, it) => s + (it.unsold_qty * it.unit_cost), 0) : selectedDayMetrics.unsoldCostValue;
+      const unsoldQty = hasClosingItems ? displayedDayClosingItems.reduce((s, it) => s + it.unsold_qty, 0) : selectedDayMetrics.unsoldQty;
+      const gross = hasClosingItems ? displayedDayClosingItems.reduce((s, it) => s + it.gross_profit, 0) : selectedDayMetrics.grossProfit;
+      const spoilage = hasClosingItems ? displayedDayClosingItems.reduce((s, it) => s + it.spoilage_loss, 0) : selectedDayMetrics.spoilageLoss;
+      const opex = selectedDayMetrics.opex;
+      const net = gross - (opex + spoilage);
       const margin = sales > 0 ? (net / sales) * 100 : 0;
       return {
         totalSales: sales,
@@ -325,14 +345,14 @@ export function ReportsPage() {
         totalUnsoldCost: unsoldCost,
         totalUnsoldQty: unsoldQty,
         totalGrossProfit: gross,
-        totalOpex: 0,
+        totalOpex: opex,
         totalSpoilage: spoilage,
         totalNetIncome: net,
         margin: margin.toFixed(1),
       };
     }
     return monthSummary;
-  }, [filterType, selectedDayMetrics, monthSummary, selectedDept, selectedCategory, displayedDayClosingItems]);
+  }, [filterType, selectedDayMetrics, monthSummary, displayedDayClosingItems]);
 
   // Filtered & Paginated Days for monthly view
   const displayedDays = useMemo(() => {
@@ -345,12 +365,15 @@ export function ReportsPage() {
     return displayedDays.slice(start, start + pageSize);
   }, [displayedDays, currentPage, pageSize]);
 
-  // Group expenses by category
+  // Group expenses by category (scoped to selectedDept & date/month)
   const expensesByCategory = useMemo(() => {
     const map = new Map<string, number>();
-    const activeExpenses = filterType === 'day'
-      ? expenses.filter(e => e.expense_date === selectedDate)
-      : expenses;
+    const activeExpenses = expenses.filter(e => {
+      if ((e.business_type || 'all') !== selectedDept) return false;
+      return filterType === 'day'
+        ? e.expense_date === selectedDate
+        : e.expense_date.startsWith(selectedMonth);
+    });
 
     activeExpenses.forEach(e => {
       map.set(e.category, (map.get(e.category) || 0) + Number(e.amount));
@@ -443,23 +466,35 @@ export function ReportsPage() {
 
     for (const sale of targetSales) {
       if (!sale.sold_at) continue;
+      const matchingItems = (sale.items || []).filter(it => {
+        const info = prodInfoMap.get(it.product_id);
+        const bType = info?.business_type || 'groceries';
+        if (bType !== selectedDept) return false;
+        if (selectedCategory !== 'all' && info?.category_id !== selectedCategory) return false;
+        return true;
+      });
+      if (matchingItems.length === 0) continue;
+
+      const deptSaleTotal = matchingItems.reduce((sum, it) => sum + Number(it.line_total || 0), 0);
+      const deptItemsCount = matchingItems.reduce((sum, it) => sum + Number(it.quantity || 1), 0);
+
       const d = new Date(sale.sold_at);
       const h = d.getHours();
       if (h >= 0 && h < 24) {
-        hours[h].sales += sale.total_amount || 0;
+        hours[h].sales += deptSaleTotal;
         hours[h].orders += 1;
-        hours[h].itemsCount += (sale.items || []).reduce((sum, item) => sum + (item.quantity || 1), 0);
+        hours[h].itemsCount += deptItemsCount;
       }
 
       const type = sale.order_type || 'TAKEOUT';
       if (type === 'DINE_IN') {
-        dineInSales += sale.total_amount || 0;
+        dineInSales += deptSaleTotal;
         dineInOrders += 1;
       } else if (type === 'DELIVERY') {
-        deliverySales += sale.total_amount || 0;
+        deliverySales += deptSaleTotal;
         deliveryOrders += 1;
       } else {
-        takeoutSales += sale.total_amount || 0;
+        takeoutSales += deptSaleTotal;
         takeoutOrders += 1;
       }
     }
@@ -476,10 +511,10 @@ export function ReportsPage() {
         takeout: { sales: takeoutSales, count: takeoutOrders },
         delivery: { sales: deliverySales, count: deliveryOrders },
       },
-      totalSales: targetSales.reduce((sum, s) => sum + (s.total_amount || 0), 0),
-      totalOrders: targetSales.length,
+      totalSales: dineInSales + takeoutSales + deliverySales,
+      totalOrders: dineInOrders + takeoutOrders + deliveryOrders,
     };
-  }, [localSalesList, filterType, selectedDate, selectedMonth]);
+  }, [localSalesList, filterType, selectedDate, selectedMonth, prodInfoMap, selectedDept, selectedCategory]);
 
   // ── StoreHub Product Mix & Velocity Matrix ────────────────────────
   const productMix = useMemo(() => {
@@ -499,7 +534,11 @@ export function ReportsPage() {
 
     for (const sale of targetSales) {
       for (const item of sale.items || []) {
-        const catName = allCategoriesList.find(c => c.id === prodInfoMap.get(item.product_id)?.category_id)?.name || 'General';
+        const info = prodInfoMap.get(item.product_id);
+        const bType = info?.business_type || 'groceries';
+        if (bType !== selectedDept) continue;
+        if (selectedCategory !== 'all' && info?.category_id !== selectedCategory) continue;
+        const catName = allCategoriesList.find(c => c.id === info?.category_id)?.name || 'General';
         const qty = item.quantity || 0;
         const rev = item.line_total || (qty * item.unit_price) || 0;
         const cost = (item.unit_cost || 0) * qty;
@@ -546,8 +585,10 @@ export function ReportsPage() {
     };
   }, [localSalesList, filterType, selectedDate, selectedMonth, allProductsList, allCategoriesList, prodInfoMap]);
 
+  const [showPrintPreview, setShowPrintPreview] = useState(false);
+
   const handlePrint = () => {
-    window.print();
+    setShowPrintPreview(true);
   };
 
   const handleExportCSV = () => {
@@ -638,7 +679,7 @@ export function ReportsPage() {
   };
 
   return (
-    <div className="flex-1 min-h-0 flex flex-col space-y-2 sm:space-y-2.5 animate-fade-in pb-16 lg:pb-0 w-full overflow-hidden">
+    <div className="flex-1 min-h-0 flex flex-col space-y-2 sm:space-y-2.5 animate-fade-in w-full overflow-hidden">
 
       {/* FIX #4: Offline disclaimer — warns user that data may be incomplete when server is unreachable */}
       {!serverProfit && !loading && (
@@ -651,12 +692,12 @@ export function ReportsPage() {
       )}
 
       {/* Header Bar with Date Selection Tools */}
-      <div className="flex-shrink-0 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-        <div>
-          <h1 className="text-lg sm:text-xl font-bold text-surface-50 flex items-center gap-1.5">
+      <div className="flex-shrink-0 flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 sm:gap-2">
+        <div className="hidden lg:block">
+          <h1 className="text-base sm:text-xl font-bold text-surface-50 flex items-center gap-1.5">
             <svg className="w-4 h-4 text-primary-400" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" /></svg> <span>Financial Reports & P&L Statement</span>
           </h1>
-          <p className="text-surface-400 text-[11px] sm:text-xs">
+          <p className="hidden sm:block text-surface-400 text-[11px] sm:text-xs">
             {filterType === 'day' ? (
               <span>
                 Financial Statement for Date:{' '}
@@ -672,13 +713,13 @@ export function ReportsPage() {
         </div>
 
         {/* Date Filter Selection Controls */}
-        <div className="flex items-center gap-1 sm:gap-1.5 flex-wrap shrink-0">
+        <div className="flex items-center justify-between gap-1.5 w-full sm:w-auto shrink-0">
           {/* Quick Date Pills: Today, Yesterday, Monthly */}
-          <div className="flex items-center bg-surface-900/90 p-0.5 rounded-lg border border-surface-800/40 shadow-xs">
+          <div className="grid grid-cols-3 sm:flex items-center bg-surface-900/90 p-0.5 rounded-lg border border-surface-800/40 shadow-xs flex-1 sm:flex-initial">
             <button
               type="button"
               onClick={handleSelectToday}
-              className={`px-2 py-1 text-[11px] font-semibold rounded-md transition-colors cursor-pointer whitespace-nowrap ${
+              className={`px-1.5 sm:px-2 py-1 text-[11px] font-semibold rounded-md transition-colors cursor-pointer whitespace-nowrap text-center ${
                 filterType === 'day' && selectedDate === todayStr
                   ? 'bg-primary-600 text-white shadow-xs'
                   : 'text-surface-400 hover:text-surface-200'
@@ -689,7 +730,7 @@ export function ReportsPage() {
             <button
               type="button"
               onClick={handleSelectYesterday}
-              className={`px-2 py-1 text-[11px] font-semibold rounded-md transition-colors cursor-pointer whitespace-nowrap ${
+              className={`px-1.5 sm:px-2 py-1 text-[11px] font-semibold rounded-md transition-colors cursor-pointer whitespace-nowrap text-center ${
                 filterType === 'day' && selectedDate === yesterdayStr
                   ? 'bg-primary-600 text-white shadow-xs'
                   : 'text-surface-400 hover:text-surface-200'
@@ -700,7 +741,7 @@ export function ReportsPage() {
             <button
               type="button"
               onClick={handleSelectMonthMode}
-              className={`px-2 py-1 text-[11px] font-semibold rounded-md transition-colors cursor-pointer whitespace-nowrap ${
+              className={`px-1.5 sm:px-2 py-1 text-[11px] font-semibold rounded-md transition-colors cursor-pointer whitespace-nowrap text-center ${
                 filterType === 'month'
                   ? 'bg-primary-600 text-white shadow-xs'
                   : 'text-surface-400 hover:text-surface-200'
@@ -711,25 +752,21 @@ export function ReportsPage() {
           </div>
 
           {/* Mode Switcher & Specific Pickers */}
-          <div className="flex items-center gap-1">
+          <div className="flex items-center gap-1 shrink-0">
             {filterType === 'day' ? (
-              <div className="flex items-center gap-1">
-                <input
-                  type="date"
-                  value={selectedDate}
-                  onChange={e => handleDayChange(e.target.value)}
-                  className="text-xs py-1 px-2 rounded-lg bg-surface-900 border border-primary-500/60 text-surface-100 font-semibold cursor-pointer focus:outline-none focus:border-primary-500 shadow-xs w-32 sm:w-36 font-mono"
-                />
-              </div>
+              <input
+                type="date"
+                value={selectedDate}
+                onChange={e => handleDayChange(e.target.value)}
+                className="text-[11px] sm:text-xs py-1 px-1.5 sm:px-2 rounded-lg bg-surface-900 border border-primary-500/60 text-surface-100 font-semibold cursor-pointer focus:outline-none focus:border-primary-500 shadow-xs w-[120px] sm:w-36 font-mono"
+              />
             ) : (
-              <div className="flex items-center gap-1">
-                <input
-                  type="month"
-                  value={selectedMonth}
-                  onChange={e => setSelectedMonth(e.target.value)}
-                  className="text-xs py-1 px-2 rounded-lg bg-surface-900 border border-surface-800/80 text-surface-100 font-semibold cursor-pointer focus:outline-none focus:border-primary-500 shadow-xs w-32 sm:w-36 font-mono"
-                />
-              </div>
+              <input
+                type="month"
+                value={selectedMonth}
+                onChange={e => setSelectedMonth(e.target.value)}
+                className="text-[11px] sm:text-xs py-1 px-1.5 sm:px-2 rounded-lg bg-surface-900 border border-surface-800/80 text-surface-100 font-semibold cursor-pointer focus:outline-none focus:border-primary-500 shadow-xs w-[124px] sm:w-36 font-mono"
+              />
             )}
           </div>
         </div>
@@ -756,66 +793,70 @@ export function ReportsPage() {
             />
           </div>
 
-          {/* ── ROW 3: Single Unified Command Bar (Tabs, Category Selector, Quick Metrics, Tools) ── */}
-          <div className="flex-shrink-0 flex items-center justify-between gap-1.5 flex-nowrap overflow-x-auto no-scrollbar">
-            {/* Left: Tab Switcher Pills + Category Dropdown */}
-            <div className="flex items-center gap-1.5 shrink-0">
-              <div className="flex items-center bg-surface-900/90 p-0.5 rounded-lg border border-surface-800/60 shadow-xs">
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('daily')}
-                  className={`h-6 px-2 text-[11px] font-bold rounded-md transition-all cursor-pointer flex items-center gap-1 ${
-                    activeTab === 'daily'
-                      ? 'bg-primary-600 text-white shadow-xs'
-                      : 'text-surface-400 hover:text-surface-200'
-                  }`}
-                >
-                  <svg className="w-3.5 h-3.5 text-primary-400" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" /></svg>
-                  <span>{filterType === 'day' ? `Daily (${selectedDate.slice(5)})` : 'Daily P&L'}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('categories')}
-                  className={`h-6 px-2 text-[11px] font-bold rounded-md transition-all cursor-pointer flex items-center gap-1 ${
-                    activeTab === 'categories'
-                      ? 'bg-primary-600 text-white shadow-xs'
-                      : 'text-surface-400 hover:text-surface-200'
-                  }`}
-                >
-                  <svg className="w-3.5 h-3.5 text-amber-400" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M7 7h.01M7 3h5c.512 0 1.024.195 1.414.586l7 7a2 2 0 010 2.828l-7 7a2 2 0 01-2.828 0l-7-7A1.994 1.994 0 013 12V7a4 4 0 014-4z" /></svg>
-                  <span>By Category ({salesByCategory.length})</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('expenses')}
-                  className={`h-6 px-2 text-[11px] font-bold rounded-md transition-all cursor-pointer flex items-center gap-1 ${
-                    activeTab === 'expenses'
-                      ? 'bg-primary-600 text-white shadow-xs'
-                      : 'text-surface-400 hover:text-surface-200'
-                  }`}
-                >
-                  <svg className="w-3.5 h-3.5 text-rose-400" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 9V7a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2m2 4h10a2 2 0 002-2v-6a2 2 0 00-2-2H9a2 2 0 00-2 2v6a2 2 0 002 2zm7-5a2 2 0 11-4 0 2 2 0 014 0z" /></svg>
-                  <span>Expenses ({expensesByCategory.length})</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('sales_rush')}
-                  className={`h-6 px-2 text-[11px] font-bold rounded-md transition-all cursor-pointer flex items-center gap-1 ${
-                    activeTab === 'sales_rush'
-                      ? 'bg-primary-600 text-white shadow-xs'
-                      : 'text-surface-400 hover:text-surface-200'
-                  }`}
-                >
-                  <svg className="w-3.5 h-3.5 text-amber-400" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 10V3L4 14h7v7l9-11h-7z" /></svg>
-                  <span>Sales Rush</span>
-                </button>
-              </div>
+          {/* ── ROW 3: Responsive Command Bar (Tabs, Category Selector, Quick Metrics, Tools) ── */}
+          <div className="flex-shrink-0 flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 flex-wrap">
+            {/* Tab Switcher Pills (Single-line 4-col grid on mobile) */}
+            <div className="grid grid-cols-4 sm:flex sm:items-center gap-0.5 bg-surface-900/90 p-0.5 rounded-lg border border-surface-800/60 shadow-xs w-full sm:w-auto">
+              <button
+                type="button"
+                onClick={() => setActiveTab('daily')}
+                className={`h-6 px-1 sm:px-2 text-[10px] sm:text-[11px] font-bold rounded-md transition-all cursor-pointer flex items-center justify-center sm:justify-start gap-1 min-w-0 truncate ${
+                  activeTab === 'daily'
+                    ? 'bg-primary-600 text-white shadow-xs'
+                    : 'text-surface-400 hover:text-surface-200'
+                }`}
+              >
+                <svg className="hidden sm:block w-3.5 h-3.5 text-primary-400 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" /></svg>
+                <span className="truncate sm:hidden">{filterType === 'day' ? selectedDate.slice(5) : 'Daily'}</span>
+                <span className="truncate hidden sm:inline">{filterType === 'day' ? `Daily (${selectedDate.slice(5)})` : 'Daily P&L'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('categories')}
+                className={`h-6 px-1 sm:px-2 text-[10px] sm:text-[11px] font-bold rounded-md transition-all cursor-pointer flex items-center justify-center sm:justify-start gap-1 min-w-0 truncate ${
+                  activeTab === 'categories'
+                    ? 'bg-primary-600 text-white shadow-xs'
+                    : 'text-surface-400 hover:text-surface-200'
+                }`}
+              >
+                <svg className="hidden sm:block w-3.5 h-3.5 text-amber-400 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M7 7h.01M7 3h5c.512 0 1.024.195 1.414.586l7 7a2 2 0 010 2.828l-7 7a2 2 0 01-2.828 0l-7-7A1.994 1.994 0 013 12V7a4 4 0 014-4z" /></svg>
+                <span className="truncate sm:hidden">Cat ({salesByCategory.length})</span>
+                <span className="truncate hidden sm:inline">By Category ({salesByCategory.length})</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('expenses')}
+                className={`h-6 px-1 sm:px-2 text-[10px] sm:text-[11px] font-bold rounded-md transition-all cursor-pointer flex items-center justify-center sm:justify-start gap-1 min-w-0 truncate ${
+                  activeTab === 'expenses'
+                    ? 'bg-primary-600 text-white shadow-xs'
+                    : 'text-surface-400 hover:text-surface-200'
+                }`}
+              >
+                <svg className="hidden sm:block w-3.5 h-3.5 text-rose-400 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 9V7a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2m2 4h10a2 2 0 002-2v-6a2 2 0 00-2-2H9a2 2 0 00-2 2v6a2 2 0 002 2zm7-5a2 2 0 11-4 0 2 2 0 014 0z" /></svg>
+                <span className="truncate sm:hidden">Exp ({expensesByCategory.length})</span>
+                <span className="truncate hidden sm:inline">Expenses ({expensesByCategory.length})</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('sales_rush')}
+                className={`h-6 px-1 sm:px-2 text-[10px] sm:text-[11px] font-bold rounded-md transition-all cursor-pointer flex items-center justify-center sm:justify-start gap-1 min-w-0 truncate ${
+                  activeTab === 'sales_rush'
+                    ? 'bg-primary-600 text-white shadow-xs'
+                    : 'text-surface-400 hover:text-surface-200'
+                }`}
+              >
+                <svg className="hidden sm:block w-3.5 h-3.5 text-amber-400 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 10V3L4 14h7v7l9-11h-7z" /></svg>
+                <span className="truncate sm:hidden">Rush</span>
+                <span className="truncate hidden sm:inline">Sales Rush</span>
+              </button>
+            </div>
 
-              {/* Category Dropdown (Exact Match with Products & Inventory!) */}
+            {/* Category Dropdown + Right Tools on the SAME line */}
+            <div className="flex items-center justify-between gap-1.5 w-full sm:w-auto sm:flex-1">
               <select
                 value={selectedCategory}
                 onChange={e => setSelectedCategory(e.target.value === 'all' ? 'all' : Number(e.target.value))}
-                className="h-7 px-2 rounded-lg bg-surface-900 border border-surface-800/60 text-surface-200 text-[11px] font-semibold focus:outline-none focus:border-primary-500 cursor-pointer shadow-xs max-w-[150px] sm:max-w-[200px] truncate shrink-0"
+                className="h-7 px-2 rounded-lg bg-surface-900 border border-surface-800/60 text-surface-200 text-[11px] font-semibold focus:outline-none focus:border-primary-500 cursor-pointer shadow-xs flex-1 min-w-0 sm:flex-initial sm:max-w-[200px] truncate"
               >
                 <option value="all">All Categories ({departments.find(d => d.id === selectedDept)?.label || ''})</option>
                 {displayCategories.map(cat => (
@@ -824,10 +865,9 @@ export function ReportsPage() {
                   </option>
                 ))}
               </select>
-            </div>
 
-            {/* Inlined Metrics & Right Tools */}
-            <div className="flex items-center gap-1.5 shrink-0 ml-auto">
+              {/* Inlined Metrics & Right Tools */}
+              <div className="flex items-center gap-1.5 shrink-0 sm:ml-auto">
               <span className="h-7 px-2 rounded-lg bg-surface-850/70 border border-surface-800/40 flex items-center gap-1 text-[10px] font-bold shrink-0 hidden sm:flex">
                 <span className="text-surface-400">Sales</span>
                 <span className="text-surface-100 font-mono">{formatCurrency(activeSummary.totalSales)}</span>
@@ -886,6 +926,7 @@ export function ReportsPage() {
                 <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z" /></svg>
                 <span className="hidden xs:inline">Print</span>
               </button>
+            </div>
             </div>
           </div>
 
@@ -981,8 +1022,11 @@ export function ReportsPage() {
               {/* 3. COGS */}
               <div className="p-2 rounded-xl bg-surface-850 border border-surface-800/40 shadow-xs flex flex-col justify-between">
                 <div>
-                  <span className="text-[10px] font-bold text-amber-400 uppercase tracking-tight block">COGS</span>
-                  <span className="text-[9px] text-surface-500 font-medium block -mt-0.5">Cost of Goods Sold</span>
+                  <span className="text-[10px] font-bold text-amber-400 uppercase tracking-tight flex items-center gap-1">
+                    COGS
+                    <InfoTooltip text="Cost of Goods Sold — kabuuang puhunan ng mga items na nabenta." />
+                  </span>
+                  <span className="text-[9px] text-surface-500 font-medium block -mt-0.5">Puhunan ng Nabenta</span>
                 </div>
                 <p className="text-sm lg:text-base font-extrabold text-amber-300 font-mono mt-0.5">
                   {formatCurrency(activeSummary.totalCogs)}
@@ -1008,8 +1052,11 @@ export function ReportsPage() {
               {/* 5. Gross Profit */}
               <div className="p-2 rounded-xl bg-surface-850 border border-surface-800/40 shadow-xs flex flex-col justify-between">
                 <div>
-                  <span className="text-[10px] font-bold text-emerald-400 uppercase tracking-tight block">Gross Profit</span>
-                  <span className="text-[9px] text-surface-500 font-medium block -mt-0.5">Gross Margin</span>
+                  <span className="text-[10px] font-bold text-emerald-400 uppercase tracking-tight flex items-center gap-1">
+                    Gross Profit
+                    <InfoTooltip text="Kita mula sa benta bago ibawas ang mga gastos ng tindahan (kuryente, upa, etc.)." />
+                  </span>
+                  <span className="text-[9px] text-surface-500 font-medium block -mt-0.5">Kita Bago Gastos</span>
                 </div>
                 <p className="text-sm lg:text-base font-extrabold text-emerald-300 font-mono mt-0.5">
                   {formatCurrency(activeSummary.totalGrossProfit)}
@@ -1020,8 +1067,11 @@ export function ReportsPage() {
               {/* 6. OPEX */}
               <div className="p-2 rounded-xl bg-surface-850 border border-surface-800/40 shadow-xs flex flex-col justify-between">
                 <div>
-                  <span className="text-[10px] font-bold text-rose-400 uppercase tracking-tight block">Operating Exp.</span>
-                  <span className="text-[9px] text-surface-500 font-medium block -mt-0.5">OPEX Overhead</span>
+                  <span className="text-[10px] font-bold text-rose-400 uppercase tracking-tight flex items-center gap-1">
+                    Operating Exp.
+                    <InfoTooltip text="Mga araw-araw na gastos ng tindahan tulad ng uling, plastik, upa, at kuryente." />
+                  </span>
+                  <span className="text-[9px] text-surface-500 font-medium block -mt-0.5">Gastos ng Tindahan</span>
                 </div>
                 <p className="text-sm lg:text-base font-extrabold text-rose-300 font-mono mt-0.5">
                   {formatCurrency(activeSummary.totalOpex)}
@@ -1045,8 +1095,11 @@ export function ReportsPage() {
               <div className="p-2 rounded-xl bg-primary-950/50 border border-primary-500/40 shadow-xs flex flex-col justify-between">
                 <div className="flex items-center justify-between">
                   <div>
-                    <span className="text-[10px] font-bold text-primary-300 uppercase tracking-tight block">Net Profit</span>
-                    <span className="text-[9px] text-primary-400/80 font-medium block -mt-0.5">Net Earnings</span>
+                    <span className="text-[10px] font-bold text-primary-300 uppercase tracking-tight flex items-center gap-1">
+                      Net Profit
+                      <InfoTooltip text="Malinis na kita pagkatapos ibawas lahat ng puhunan, gastos, at nasirang paninda." />
+                    </span>
+                    <span className="text-[9px] text-primary-400/80 font-medium block -mt-0.5">Malinis na Kita</span>
                   </div>
                   <span className="text-[9px] font-bold bg-primary-900/60 text-primary-300 px-1 rounded border border-primary-600/30">
                     {activeSummary.margin}%
@@ -1175,7 +1228,7 @@ export function ReportsPage() {
                       </div>
                     ) : (
                       /* Table for Day Product Breakdown - Fixed widths, ZERO horizontal overflow */
-                      <table className="w-full text-left min-w-[720px] border-collapse whitespace-nowrap">
+                      <table className="w-full text-left md:min-w-[720px] border-collapse whitespace-nowrap">
                         <thead className="sticky top-0 bg-surface-900 border-b border-surface-800/40 z-10 shadow-xs">
                           <tr>
                             <th className="px-3 py-2 text-xs font-bold text-surface-400 uppercase tracking-tight">
@@ -1394,7 +1447,7 @@ export function ReportsPage() {
                       </div>
                     ) : (
                       /* High-Density Full-Width Table - ZERO Horizontal Scrollbar */
-                      <table className="w-full text-left min-w-[760px] border-collapse whitespace-nowrap">
+                      <table className="w-full text-left md:min-w-[760px] border-collapse whitespace-nowrap">
                         <thead className="sticky top-0 bg-surface-900 border-b border-surface-800/40 z-10 shadow-xs">
                           <tr>
                             <th className="px-2.5 py-2 text-xs font-bold text-surface-400 uppercase tracking-tight">
@@ -1403,19 +1456,19 @@ export function ReportsPage() {
                             <th className="px-2 py-2 text-xs font-bold text-surface-300 uppercase tracking-tight text-right">
                               Sales
                             </th>
-                            <th className="px-2 py-2 text-xs font-bold text-indigo-300 uppercase tracking-tight text-right">
+                            <th className="px-2 py-2 text-xs font-bold text-indigo-300 uppercase tracking-tight text-right hidden md:table-cell">
                               Orders
                             </th>
-                            <th className="px-2 py-2 text-xs font-bold text-amber-400 uppercase tracking-tight text-right">
+                            <th className="px-2 py-2 text-xs font-bold text-amber-400 uppercase tracking-tight text-right hidden sm:table-cell">
                               COGS
                             </th>
-                            <th className="px-2 py-2 text-xs font-bold text-sky-300 uppercase tracking-tight text-right">
+                            <th className="px-2 py-2 text-xs font-bold text-sky-300 uppercase tracking-tight text-right hidden lg:table-cell">
                               Unsold
                             </th>
-                            <th className="px-2 py-2 text-xs font-bold text-emerald-400 uppercase tracking-tight text-right">
+                            <th className="px-2 py-2 text-xs font-bold text-emerald-400 uppercase tracking-tight text-right hidden sm:table-cell">
                               Gross Profit
                             </th>
-                            <th className="px-2 py-2 text-xs font-bold text-rose-400 uppercase tracking-tight text-right">
+                            <th className="px-2 py-2 text-xs font-bold text-rose-400 uppercase tracking-tight text-right hidden md:table-cell">
                               Expenses
                             </th>
                             <th className="px-2 py-2 text-xs font-bold text-danger-400 uppercase tracking-tight text-right hidden sm:table-cell">
@@ -1466,17 +1519,17 @@ export function ReportsPage() {
                                 </td>
 
                                 {/* In-Order Cost */}
-                                <td className="px-1.5 py-1.5 text-right text-indigo-300 font-medium truncate">
+                                <td className="px-1.5 py-1.5 text-right text-indigo-300 font-medium truncate hidden md:table-cell">
                                   {day.inOrderCost > 0 ? formatCurrency(day.inOrderCost) : '—'}
                                 </td>
 
                                 {/* COGS */}
-                                <td className="px-1.5 py-1.5 text-right text-amber-300/90 truncate">
+                                <td className="px-1.5 py-1.5 text-right text-amber-300/90 truncate hidden sm:table-cell">
                                   {day.cogs > 0 ? formatCurrency(day.cogs) : '—'}
                                 </td>
 
                                 {/* Unsold Inventory Value */}
-                                <td className="px-1.5 py-1.5 text-right text-sky-300 font-medium truncate">
+                                <td className="px-1.5 py-1.5 text-right text-sky-300 font-medium truncate hidden lg:table-cell">
                                   {day.unsoldCostValue > 0 ? (
                                     <span title={`${day.unsoldQty} pcs natira (Retail: ${formatCurrency(day.unsoldRetailValue)})`}>
                                       {formatCurrency(day.unsoldCostValue)}
@@ -1492,12 +1545,12 @@ export function ReportsPage() {
                                 </td>
 
                                 {/* Gross Profit */}
-                                <td className="px-1.5 py-1.5 text-right text-emerald-300 font-medium truncate">
+                                <td className="px-1.5 py-1.5 text-right text-emerald-300 font-medium truncate hidden sm:table-cell">
                                   {day.grossProfit > 0 ? formatCurrency(day.grossProfit) : '—'}
                                 </td>
 
                                 {/* OPEX */}
-                                <td className="px-1.5 py-1.5 text-right text-rose-300/90 truncate">
+                                <td className="px-1.5 py-1.5 text-right text-rose-300/90 truncate hidden md:table-cell">
                                   {day.opex > 0 ? formatCurrency(day.opex) : '—'}
                                 </td>
 
@@ -1534,7 +1587,7 @@ export function ReportsPage() {
                   </div>
 
                   {/* Single-Line Non-Wrapping Pagination Footer */}
-                  <div className="flex items-center justify-between px-2.5 py-1.5 bg-surface-900 border-t border-surface-800/40 text-xs text-surface-300 flex-nowrap shrink-0">
+                  <div className="flex items-center justify-between px-2.5 py-1.5 bg-surface-900 border-t border-surface-800/40 text-xs text-surface-300 flex-wrap gap-1.5 shrink-0">
                     {/* Left: Range and Active Filter Toggle */}
                     <div className="flex items-center gap-1.5 whitespace-nowrap shrink-0">
                       <span className="text-[10.5px] text-surface-400 font-medium">
@@ -1858,6 +1911,306 @@ export function ReportsPage() {
             </div>
           )}
         </>
+      )}
+
+      {/* ── PROFESSIONAL PRINT PREVIEW MODAL (White-Paper Accounting Layout) ── */}
+      {showPrintPreview && (
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4 animate-fade-in">
+          <div className="bg-surface-900 border border-surface-700 rounded-2xl max-w-4xl w-full max-h-[92vh] flex flex-col shadow-2xl overflow-hidden">
+            {/* Modal Toolbar (Hidden when printing) */}
+            <div className="px-4 py-2.5 bg-surface-950 border-b border-surface-800 flex items-center justify-between gap-2 shrink-0 no-print">
+              <div className="min-w-0">
+                <h3 className="text-xs sm:text-sm font-bold text-surface-100 truncate">
+                  Print Preview — Financial & P&L Statement
+                </h3>
+                <p className="text-[10px] sm:text-[11px] text-surface-400 truncate">
+                  Actual white-paper layout ({departments.find(d => d.id === selectedDept)?.label || selectedDept} • {filterType === 'day' ? selectedDate : selectedMonth})
+                </p>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setShowPrintPreview(false)}
+                  className="h-8 px-3 rounded-lg bg-surface-800 hover:bg-surface-700 text-surface-300 text-xs font-semibold cursor-pointer"
+                >
+                  Close
+                </button>
+                <button
+                  type="button"
+                  onClick={() => window.print()}
+                  className="h-8 px-3.5 rounded-lg bg-primary-600 hover:bg-primary-500 text-white text-xs font-bold cursor-pointer flex items-center gap-1.5 shadow-xs"
+                >
+                  <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z" /></svg>
+                  <span>Print Report</span>
+                </button>
+              </div>
+            </div>
+
+            {/* White-Paper Report Preview */}
+            <div className="flex-1 min-h-0 overflow-y-auto p-3 sm:p-6 bg-surface-950/90 flex justify-center">
+              <div
+                id="printable-report"
+                className="bg-white text-gray-900 w-full max-w-[794px] p-6 sm:p-8 rounded-lg shadow-xl border border-gray-300 space-y-4 text-xs"
+              >
+                {/* Formal Management Letterhead */}
+                {(() => {
+                  let storeName = 'OFFLINE POS STORE';
+                  let storeAddr = '';
+                  let storePhone = '';
+                  try {
+                    const cfg = JSON.parse(localStorage.getItem('pos_app_settings') || '{}');
+                    if (cfg.store_name) storeName = cfg.store_name;
+                    if (cfg.store_address) storeAddr = cfg.store_address;
+                    if (cfg.store_contact) storePhone = cfg.store_contact;
+                  } catch {}
+                  const deptLabel = departments.find(d => d.id === selectedDept)?.label || selectedDept;
+                  const reportTitle =
+                    activeTab === 'categories'
+                      ? 'SALES BY CATEGORY REPORT'
+                      : activeTab === 'expenses'
+                      ? 'OPERATING EXPENSES REPORT'
+                      : 'PROFIT & LOSS STATEMENT';
+                  return (
+                    <div className="border-b-2 border-gray-900 pb-3 flex flex-col sm:flex-row sm:items-end justify-between gap-2">
+                      <div>
+                        <h2 className="text-base sm:text-lg font-extrabold uppercase tracking-tight text-gray-900">{storeName}</h2>
+                        {(storeAddr || storePhone) && (
+                          <p className="text-[11px] text-gray-600">
+                            {[storeAddr, storePhone].filter(Boolean).join(' • ')}
+                          </p>
+                        )}
+                      </div>
+                      <div className="sm:text-right">
+                        <p className="text-xs sm:text-sm font-bold uppercase tracking-wider text-gray-900">
+                          {reportTitle}
+                        </p>
+                        <p className="text-[11px] text-gray-700 font-semibold">
+                          Department: {deptLabel} | Period: {filterType === 'day' ? selectedDate : selectedMonth}
+                        </p>
+                        <p className="text-[10px] text-gray-500">
+                          Generated: {new Date().toLocaleDateString()}
+                        </p>
+                      </div>
+                    </div>
+                  );
+                })()}
+
+                {/* Primary Management Report Table (Focused on Active Report Tab) */}
+                {activeTab === 'categories' ? (
+                  <table className="w-full text-left border-collapse text-[11px]">
+                    <thead>
+                      <tr className="border-b-2 border-gray-900 bg-gray-100 text-[10px] uppercase text-gray-800">
+                        <th className="py-2 px-2">Category</th>
+                        <th className="py-2 px-2 text-right">Items Sold</th>
+                        <th className="py-2 px-2 text-right">Revenue</th>
+                        <th className="py-2 px-2 text-right">COGS</th>
+                        <th className="py-2 px-2 text-right">Gross Profit</th>
+                        <th className="py-2 px-2 text-right">Margin</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-gray-200 font-mono">
+                      {salesByCategory.length === 0 ? (
+                        <tr>
+                          <td colSpan={6} className="py-8 text-center text-gray-500 font-sans">
+                            No category sales recorded for this period.
+                          </td>
+                        </tr>
+                      ) : (
+                        salesByCategory.map(c => (
+                          <tr key={c.category}>
+                            <td className="py-1.5 px-2 font-sans font-semibold text-gray-900">{c.category}</td>
+                            <td className="py-1.5 px-2 text-right">{c.itemsCount}</td>
+                            <td className="py-1.5 px-2 text-right">{formatCurrency(c.revenue)}</td>
+                            <td className="py-1.5 px-2 text-right">{formatCurrency(c.cost)}</td>
+                            <td className="py-1.5 px-2 text-right font-semibold">{formatCurrency(c.grossProfit)}</td>
+                            <td className="py-1.5 px-2 text-right">{c.marginPct}%</td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                    <tfoot>
+                      <tr className="border-t-2 border-gray-900 bg-gray-100 font-mono font-bold text-gray-900">
+                        <td className="py-2 px-2 font-sans uppercase">Total</td>
+                        <td className="py-2 px-2 text-right">{salesByCategory.reduce((s, c) => s + c.itemsCount, 0)}</td>
+                        <td className="py-2 px-2 text-right">{formatCurrency(salesByCategory.reduce((s, c) => s + c.revenue, 0))}</td>
+                        <td className="py-2 px-2 text-right">{formatCurrency(salesByCategory.reduce((s, c) => s + c.cost, 0))}</td>
+                        <td className="py-2 px-2 text-right">{formatCurrency(salesByCategory.reduce((s, c) => s + c.grossProfit, 0))}</td>
+                        <td className="py-2 px-2 text-right">—</td>
+                      </tr>
+                    </tfoot>
+                  </table>
+                ) : activeTab === 'expenses' ? (
+                  <table className="w-full text-left border-collapse text-[11px]">
+                    <thead>
+                      <tr className="border-b-2 border-gray-900 bg-gray-100 text-[10px] uppercase text-gray-800">
+                        <th className="py-2 px-2">Expense Category</th>
+                        <th className="py-2 px-2 text-right">Amount</th>
+                        <th className="py-2 px-2 text-right">% Share</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-gray-200 font-mono">
+                      {expensesByCategory.length === 0 ? (
+                        <tr>
+                          <td colSpan={3} className="py-8 text-center text-gray-500 font-sans">
+                            No operating expenses recorded for this period.
+                          </td>
+                        </tr>
+                      ) : (
+                        expensesByCategory.map(item => {
+                          const pct = activeSummary.totalOpex > 0 ? ((item.amount / activeSummary.totalOpex) * 100).toFixed(1) : '0.0';
+                          return (
+                            <tr key={item.category}>
+                              <td className="py-1.5 px-2 font-sans font-semibold text-gray-900">{item.category}</td>
+                              <td className="py-1.5 px-2 text-right">{formatCurrency(item.amount)}</td>
+                              <td className="py-1.5 px-2 text-right">{pct}%</td>
+                            </tr>
+                          );
+                        })
+                      )}
+                    </tbody>
+                    <tfoot>
+                      <tr className="border-t-2 border-gray-900 bg-gray-100 font-mono font-bold text-gray-900">
+                        <td className="py-2 px-2 font-sans uppercase">Total Operating Expenses</td>
+                        <td className="py-2 px-2 text-right">{formatCurrency(activeSummary.totalOpex)}</td>
+                        <td className="py-2 px-2 text-right">100.0%</td>
+                      </tr>
+                    </tfoot>
+                  </table>
+                ) : filterType === 'month' ? (
+                  <table className="w-full text-left border-collapse text-[11px]">
+                    <thead>
+                      <tr className="border-b-2 border-gray-900 bg-gray-100 text-[10px] uppercase text-gray-800">
+                        <th className="py-2 px-2">Date</th>
+                        <th className="py-2 px-2 text-right">Gross Sales</th>
+                        <th className="py-2 px-2 text-right">COGS</th>
+                        <th className="py-2 px-2 text-right">Gross Profit</th>
+                        <th className="py-2 px-2 text-right">OPEX</th>
+                        <th className="py-2 px-2 text-right">Spoilage</th>
+                        <th className="py-2 px-2 text-right">Net Income</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-gray-200 font-mono">
+                      {calendarDays.filter(d => d.hasActivity).length === 0 ? (
+                        <tr>
+                          <td colSpan={7} className="py-8 text-center text-gray-500 font-sans">
+                            No transactions recorded for this department and month.
+                          </td>
+                        </tr>
+                      ) : (
+                        calendarDays.filter(d => d.hasActivity).map(d => (
+                          <tr key={d.date}>
+                            <td className="py-1.5 px-2 font-sans font-semibold text-gray-900">{d.date}</td>
+                            <td className="py-1.5 px-2 text-right">{formatCurrency(d.sales)}</td>
+                            <td className="py-1.5 px-2 text-right">{formatCurrency(d.cogs)}</td>
+                            <td className="py-1.5 px-2 text-right">{formatCurrency(d.grossProfit)}</td>
+                            <td className="py-1.5 px-2 text-right">{formatCurrency(d.opex)}</td>
+                            <td className="py-1.5 px-2 text-right">{formatCurrency(d.spoilageLoss)}</td>
+                            <td className="py-1.5 px-2 text-right font-bold text-gray-900">{formatCurrency(d.netIncome)}</td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                    <tfoot>
+                      <tr className="border-t-2 border-gray-900 bg-gray-100 font-mono font-bold text-gray-900">
+                        <td className="py-2 px-2 font-sans uppercase">Total ({activeSummary.margin}% Net)</td>
+                        <td className="py-2 px-2 text-right">{formatCurrency(activeSummary.totalSales)}</td>
+                        <td className="py-2 px-2 text-right">{formatCurrency(activeSummary.totalCogs)}</td>
+                        <td className="py-2 px-2 text-right">{formatCurrency(activeSummary.totalGrossProfit)}</td>
+                        <td className="py-2 px-2 text-right">{formatCurrency(activeSummary.totalOpex)}</td>
+                        <td className="py-2 px-2 text-right">{formatCurrency(activeSummary.totalSpoilage)}</td>
+                        <td className="py-2 px-2 text-right">{formatCurrency(activeSummary.totalNetIncome)}</td>
+                      </tr>
+                    </tfoot>
+                  </table>
+                ) : (
+                  <div className="space-y-3">
+                    <table className="w-full text-left border-collapse text-[11px]">
+                      <thead>
+                        <tr className="border-b-2 border-gray-900 bg-gray-100 text-[10px] uppercase text-gray-800">
+                          <th className="py-2 px-2">Product / Item</th>
+                          <th className="py-2 px-2 text-right">Sold</th>
+                          <th className="py-2 px-2 text-right">Unsold</th>
+                          <th className="py-2 px-2 text-right">Sales</th>
+                          <th className="py-2 px-2 text-right">COGS</th>
+                          <th className="py-2 px-2 text-right">Spoilage</th>
+                          <th className="py-2 px-2 text-right">Gross Profit</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-gray-200 font-mono">
+                        {displayedDayClosingItems.length === 0 ? (
+                          <tr>
+                            <td colSpan={7} className="py-8 text-center text-gray-500 font-sans">
+                              No itemized closing records for {selectedDate}.
+                            </td>
+                          </tr>
+                        ) : (
+                          displayedDayClosingItems.map(it => (
+                            <tr key={it.product_id}>
+                              <td className="py-1.5 px-2 font-sans font-semibold text-gray-900">{it.product_name}</td>
+                              <td className="py-1.5 px-2 text-right">{it.sold_qty}</td>
+                              <td className="py-1.5 px-2 text-right">{it.unsold_qty}</td>
+                              <td className="py-1.5 px-2 text-right">{formatCurrency(it.actual_revenue)}</td>
+                              <td className="py-1.5 px-2 text-right">{formatCurrency(it.cogs)}</td>
+                              <td className="py-1.5 px-2 text-right">{formatCurrency(it.spoilage_loss)}</td>
+                              <td className="py-1.5 px-2 text-right font-bold text-gray-900">{formatCurrency(it.gross_profit)}</td>
+                            </tr>
+                          ))
+                        )}
+                      </tbody>
+                      <tfoot>
+                        <tr className="border-t-2 border-gray-900 bg-gray-100 font-mono font-bold text-gray-900">
+                          <td className="py-2 px-2 font-sans uppercase">Subtotal</td>
+                          <td className="py-2 px-2 text-right">{displayedDayClosingItems.reduce((s, it) => s + it.sold_qty, 0)}</td>
+                          <td className="py-2 px-2 text-right">{activeSummary.totalUnsoldQty}</td>
+                          <td className="py-2 px-2 text-right">{formatCurrency(activeSummary.totalSales)}</td>
+                          <td className="py-2 px-2 text-right">{formatCurrency(activeSummary.totalCogs)}</td>
+                          <td className="py-2 px-2 text-right">{formatCurrency(activeSummary.totalSpoilage)}</td>
+                          <td className="py-2 px-2 text-right">{formatCurrency(activeSummary.totalGrossProfit)}</td>
+                        </tr>
+                      </tfoot>
+                    </table>
+
+                    {/* Concise Accounting Net Income Reconciliation */}
+                    <div className="flex justify-end">
+                      <table className="w-64 text-[11px] border border-gray-300">
+                        <tbody className="divide-y divide-gray-200 font-mono">
+                          <tr>
+                            <td className="py-1 px-2 font-sans text-gray-600">Gross Profit</td>
+                            <td className="py-1 px-2 text-right">{formatCurrency(activeSummary.totalGrossProfit)}</td>
+                          </tr>
+                          <tr>
+                            <td className="py-1 px-2 font-sans text-gray-600">Less: Operating Expenses</td>
+                            <td className="py-1 px-2 text-right">({formatCurrency(activeSummary.totalOpex)})</td>
+                          </tr>
+                          <tr>
+                            <td className="py-1 px-2 font-sans text-gray-600">Less: Spoilage Loss</td>
+                            <td className="py-1 px-2 text-right">({formatCurrency(activeSummary.totalSpoilage)})</td>
+                          </tr>
+                          <tr className="bg-gray-100 font-bold border-t-2 border-gray-900">
+                            <td className="py-1.5 px-2 font-sans text-gray-900">NET INCOME ({activeSummary.margin}%)</td>
+                            <td className="py-1.5 px-2 text-right text-gray-900">{formatCurrency(activeSummary.totalNetIncome)}</td>
+                          </tr>
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                )}
+
+                {/* Formal Management Sign-off */}
+                <div className="pt-8 grid grid-cols-2 gap-10 text-[11px] text-gray-700">
+                  <div>
+                    <p className="mb-7 font-semibold">Prepared by:</p>
+                    <div className="border-t border-gray-600 pt-1 text-[10px] text-gray-500">Staff / Cashier Signature & Date</div>
+                  </div>
+                  <div>
+                    <p className="mb-7 font-semibold">Reviewed & Approved by:</p>
+                    <div className="border-t border-gray-600 pt-1 text-[10px] text-gray-500">Management / Owner Signature</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

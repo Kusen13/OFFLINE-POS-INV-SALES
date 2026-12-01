@@ -40,13 +40,13 @@ export function SyncStatusBar({ compact = false }: SyncStatusBarProps) {
 
   if (compact) {
     return (
-      <div className={`flex items-center gap-2 px-3 py-2 rounded-lg border text-xs font-medium ${getStatusColor()}`}>
-        <span className={`w-2 h-2 rounded-full ${getStatusDot()}`} />
-        <span className="truncate">{getStatusText()}</span>
-        {pendingCount > 0 && !isSyncing && (
+      <div className={`flex items-center gap-1.5 px-2 py-1 rounded-lg border text-[11px] font-semibold shrink-0 ${getStatusColor()}`}>
+        <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${getStatusDot()}`} />
+        <span className="truncate max-w-[80px]">{getStatusText()}</span>
+        {isOnline && pendingCount > 0 && !isSyncing && (
           <button
             onClick={performSync}
-            className="ml-auto px-2 py-0.5 rounded bg-primary-600 text-white text-xs hover:bg-primary-500 transition-colors"
+            className="ml-auto px-1.5 py-0.5 rounded bg-primary-600 text-white text-[10px] hover:bg-primary-500 transition-colors cursor-pointer"
             disabled={isSyncing}
           >
             Sync
@@ -62,7 +62,7 @@ export function SyncStatusBar({ compact = false }: SyncStatusBarProps) {
         <span className={`w-1.5 h-1.5 rounded-full ${getStatusDot()}`} />
         <span>{getStatusText()}</span>
       </div>
-      {pendingCount > 0 && !isSyncing && (
+      {isOnline && pendingCount > 0 && !isSyncing && (
         <button
           onClick={performSync}
           className="px-3 py-1 rounded-full bg-primary-600 text-white text-xs font-medium hover:bg-primary-500 transition-colors animate-pulse-glow"
